@@ -37,67 +37,87 @@ class TrackerEntryDatePicker extends StatelessWidget {
     final canMoveBackward = selectedDate.isAfter(firstDate);
     final canMoveForward = selectedDate.isBefore(today);
 
+    void shiftDays(int days) => onDateChanged(
+      DateTime(selectedDate.year, selectedDate.month, selectedDate.day + days),
+    );
+
+    Future<void> pickFromCalendar() async {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: selectedDate,
+        firstDate: firstDate,
+        lastDate: today,
+      );
+      if (picked != null) {
+        onDateChanged(DateTime(picked.year, picked.month, picked.day));
+      }
+    }
+
     return SizedBox(
       width: trackerEntryDateControlWidth,
-      child: InputDecorator(
-        decoration: const InputDecoration(labelText: 'Date'),
-        child: Row(
-          children: [
-            IconButton(
-              key: const Key('tracker_entry_previous_date'),
-              tooltip: 'Previous day',
-              onPressed: canMoveBackward
-                  ? () => onDateChanged(
-                      DateTime(
-                        selectedDate.year,
-                        selectedDate.month,
-                        selectedDate.day - 1,
-                      ),
-                    )
-                  : null,
-              icon: const Icon(Icons.chevron_left),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Phone-width dialogs clamp the control below its design width;
+          // tighten the buttons so the date label keeps room for one line.
+          final compact = constraints.maxWidth < trackerEntryDateControlWidth;
+          final density = compact ? VisualDensity.compact : null;
+
+          return InputDecorator(
+            decoration: const InputDecoration(labelText: 'Date'),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const Key('tracker_entry_previous_date'),
+                  tooltip: 'Previous day',
+                  visualDensity: density,
+                  onPressed: canMoveBackward ? () => shiftDays(-1) : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    key: const Key('tracker_entry_calendar_date'),
+                    style: compact
+                        ? TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                          )
+                        : null,
+                    onPressed: pickFromCalendar,
+                    icon: const Icon(Icons.calendar_today, size: 18),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(_displayDate(), maxLines: 1, softWrap: false),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('tracker_entry_next_date'),
+                  tooltip: 'Next day',
+                  visualDensity: density,
+                  onPressed: canMoveForward ? () => shiftDays(1) : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+                if (compact)
+                  IconButton(
+                    key: const Key('tracker_entry_today_date'),
+                    tooltip: 'Today',
+                    visualDensity: density,
+                    onPressed: canMoveForward
+                        ? () => onDateChanged(today)
+                        : null,
+                    icon: const Icon(Icons.today),
+                  )
+                else
+                  TextButton(
+                    key: const Key('tracker_entry_today_date'),
+                    onPressed: canMoveForward
+                        ? () => onDateChanged(today)
+                        : null,
+                    child: const Text('Today'),
+                  ),
+              ],
             ),
-            Expanded(
-              child: TextButton.icon(
-                key: const Key('tracker_entry_calendar_date'),
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: selectedDate,
-                    firstDate: firstDate,
-                    lastDate: today,
-                  );
-                  if (picked != null) {
-                    onDateChanged(
-                      DateTime(picked.year, picked.month, picked.day),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.calendar_today, size: 18),
-                label: Text(_displayDate()),
-              ),
-            ),
-            IconButton(
-              key: const Key('tracker_entry_next_date'),
-              tooltip: 'Next day',
-              onPressed: canMoveForward
-                  ? () => onDateChanged(
-                      DateTime(
-                        selectedDate.year,
-                        selectedDate.month,
-                        selectedDate.day + 1,
-                      ),
-                    )
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-            TextButton(
-              key: const Key('tracker_entry_today_date'),
-              onPressed: canMoveForward ? () => onDateChanged(today) : null,
-              child: const Text('Today'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

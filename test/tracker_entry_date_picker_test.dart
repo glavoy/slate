@@ -7,8 +7,9 @@ final _today = DateTime(2026, 8, 30);
 
 class _DatePickerHarness extends StatefulWidget {
   final DateTime initialDate;
+  final double? width;
 
-  const _DatePickerHarness({required this.initialDate});
+  const _DatePickerHarness({required this.initialDate, this.width});
 
   @override
   State<_DatePickerHarness> createState() => _DatePickerHarnessState();
@@ -26,11 +27,17 @@ class _DatePickerHarnessState extends State<_DatePickerHarness> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     home: Scaffold(
-      body: TrackerEntryDatePicker(
-        selectedDate: _selectedDate,
-        today: _today,
-        dateStyle: DateFormatStyle.medium,
-        onDateChanged: (date) => setState(() => _selectedDate = date),
+      body: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: widget.width,
+          child: TrackerEntryDatePicker(
+            selectedDate: _selectedDate,
+            today: _today,
+            dateStyle: DateFormatStyle.medium,
+            onDateChanged: (date) => setState(() => _selectedDate = date),
+          ),
+        ),
       ),
     ),
   );
@@ -85,5 +92,32 @@ void main() {
       find.byKey(const Key('tracker_entry_previous_date')),
     );
     expect(previous.onPressed, isNull);
+  });
+
+  testWidgets('phone-width layout keeps the date label on one line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _DatePickerHarness(initialDate: _today, width: 230),
+    );
+
+    final today = tester.widget<IconButton>(
+      find.byKey(const Key('tracker_entry_today_date')),
+    );
+    expect(today.tooltip, 'Today');
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('tracker_entry_previous_date')));
+    await tester.pump();
+    final label = find.text('Yesterday');
+    expect(label, findsOneWidget);
+    final fontSize =
+        tester.widget<Text>(label).style?.fontSize ??
+        DefaultTextStyle.of(tester.element(label)).style.fontSize!;
+    expect(tester.getSize(label).height, lessThan(fontSize * 2));
+
+    await tester.tap(find.byKey(const Key('tracker_entry_today_date')));
+    await tester.pump();
+    expect(find.text('Today'), findsOneWidget);
   });
 }
