@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -15,6 +16,8 @@ Future<QuillController> pumpEditorWithDeleteOverrides(
   String text = 'Hello world',
   bool includeDeleteOverrides = true,
   bool useHardwareDeleteHandler = false,
+  bool wrapWithPointerFocus = false,
+  FocusNode? otherFocusNode,
 }) async {
   final controller = createSelectionSafeQuillController();
   addTearDown(controller.dispose);
@@ -37,6 +40,13 @@ Future<QuillController> pumpEditorWithDeleteOverrides(
           : null,
     ),
   );
+  final Widget wrappedEditor = wrapWithPointerFocus
+      ? QuillPointerFocus(
+          controller: controller,
+          focusNode: focusNode,
+          child: editor,
+        )
+      : editor;
   final body = includeDeleteOverrides
       ? Actions(
           actions: {
@@ -49,12 +59,25 @@ Future<QuillController> pumpEditorWithDeleteOverrides(
             DeleteToLineBreakIntent:
                 SelectionSafeDeleteAction<DeleteToLineBreakIntent>(controller),
           },
-          child: editor,
+          child: wrappedEditor,
         )
-      : editor;
+      : wrappedEditor;
 
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: body)));
-  focusNode.requestFocus();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: otherFocusNode == null
+            ? body
+            : Column(
+                children: [
+                  TextField(focusNode: otherFocusNode),
+                  Expanded(child: body),
+                ],
+              ),
+      ),
+    ),
+  );
+  (otherFocusNode ?? focusNode).requestFocus();
   await tester.pump();
   return controller;
 }
@@ -226,6 +249,57 @@ void main() {
   });
 
   group('SelectionSafeDeleteAction', () {
+    Future<void> mouseDragAcrossEditor(WidgetTester tester) async {
+      final rect = tester.getRect(find.byType(QuillEditor));
+      final gesture = await tester.startGesture(
+        Offset(rect.left + 2, rect.top + 8),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      for (var x = rect.left + 20; x < rect.right; x += 20) {
+        await gesture.moveTo(Offset(x, rect.top + 8));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('drag-selecting while another field is focused moves focus to '
+        'the editor so backspace deletes the selection', (tester) async {
+      final otherFocus = FocusNode();
+      addTearDown(otherFocus.dispose);
+      final controller = await pumpEditorWithDeleteOverrides(
+        tester,
+        useHardwareDeleteHandler: true,
+        wrapWithPointerFocus: true,
+        otherFocusNode: otherFocus,
+      );
+      expect(otherFocus.hasFocus, isTrue);
+
+      await mouseDragAcrossEditor(tester);
+      expect(controller.selection.isCollapsed, isFalse);
+      expect(otherFocus.hasFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+      expect(controller.document.toPlainText(), isNot(contains('Hello')));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('without QuillPointerFocus a drag selection leaves focus '
+        'elsewhere (documents the flutter_quill behaviour)', (tester) async {
+      final otherFocus = FocusNode();
+      addTearDown(otherFocus.dispose);
+      final controller = await pumpEditorWithDeleteOverrides(
+        tester,
+        useHardwareDeleteHandler: true,
+        otherFocusNode: otherFocus,
+      );
+
+      await mouseDragAcrossEditor(tester);
+      expect(controller.selection.isCollapsed, isFalse);
+      expect(otherFocus.hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
     testWidgets('controller guard deletes a large IME-style full selection', (
       tester,
     ) async {

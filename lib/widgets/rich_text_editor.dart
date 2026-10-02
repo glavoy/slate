@@ -112,6 +112,35 @@ class SelectionSafeDeleteAction<T extends DirectionalTextEditingIntent>
   bool get isActionEnabled => true;
 }
 
+/// flutter_quill only focuses the editor on tap; on desktop a mouse drag
+/// selection never requests focus, so keys pressed after drag-highlighting go
+/// to whatever was focused before (e.g. the note title). Focus the editor when
+/// a pointer interaction inside it ends. Pointer up rather than down so the
+/// focus-gain scroll targets the end of the new selection, not the old caret.
+class QuillPointerFocus extends StatelessWidget {
+  const QuillPointerFocus({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.child,
+  });
+
+  final QuillController controller;
+  final FocusNode focusNode;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerUp: (_) {
+        if (!focusNode.hasFocus) focusQuillEditor(controller, focusNode);
+      },
+      child: child,
+    );
+  }
+}
+
 class RichTextFormatToolbar extends StatelessWidget {
   const RichTextFormatToolbar({
     super.key,

@@ -51,7 +51,7 @@ freezed model  →  Repository (local SQLite CRUD + sync scheduling)  →  @rive
 
 **Settings providers:** All `keepAlive: true` providers (`ThemeNotifier`, `DateFormatNotifier`, `TimeFormatNotifier`, etc.) require an explicit `.init()` call in `main()` before `runApp`. The `ProviderContainer` is initialized there and passed to `UncontrolledProviderScope`.
 
-**Rich text:** `lib/widgets/rich_text_editor.dart` holds the shared `flutter_quill` helpers used by both the Notes editor and the To Do list — `documentFromStoredContent` (tolerates legacy plain-text rows), `serializeDocument`, focus/selection fixups. Use these rather than touching Quill's `Document`/`Delta` APIs directly.
+**Rich text:** `lib/widgets/rich_text_editor.dart` holds the shared `flutter_quill` helpers used by both the Notes editor and the To Do list — `documentFromStoredContent` (tolerates legacy plain-text rows), `serializeDocument`, focus/selection fixups. Use these rather than touching Quill's `Document`/`Delta` APIs directly. Wrap every `QuillEditor` in `QuillPointerFocus` — on desktop flutter_quill never focuses the editor for a mouse drag selection, so without it Delete after drag-highlighting goes to the previously focused field.
 
 **Sign-out boundary:** All sign-out paths go through `SessionService` (`lib/services/session_service.dart`), which signs out of Supabase, pauses sync without flushing pending writes, and clears cached local data. `app.dart` calls `clearSignedOutData()` as a safety net for externally initiated sign-outs. Never call `client.auth.signOut()` directly.
 

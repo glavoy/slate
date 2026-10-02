@@ -147,42 +147,46 @@ class _SimpleListSectionState extends ConsumerState<SimpleListSection> {
             Expanded(
               child: Actions(
                 actions: _deleteOverrides,
-                child: QuillEditor(
+                child: QuillPointerFocus(
                   controller: _quill,
                   focusNode: _focusNode,
-                  scrollController: _scrollController,
-                  config: QuillEditorConfig(
-                    placeholder: 'Start writing…',
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                    expands: true,
-                    scrollable: true,
-                    customStyles: DefaultStyles(
-                      paragraph: DefaultTextBlockStyle(
-                        (theme.textTheme.bodyLarge ??
-                                const TextStyle(fontSize: 16))
-                            .copyWith(height: 1.25),
-                        const HorizontalSpacing(0, 0),
-                        const VerticalSpacing(0, 0),
-                        const VerticalSpacing(0, 0),
-                        null,
+                  child: QuillEditor(
+                    controller: _quill,
+                    focusNode: _focusNode,
+                    scrollController: _scrollController,
+                    config: QuillEditorConfig(
+                      placeholder: 'Start writing…',
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                      expands: true,
+                      scrollable: true,
+                      customStyles: DefaultStyles(
+                        paragraph: DefaultTextBlockStyle(
+                          (theme.textTheme.bodyLarge ??
+                                  const TextStyle(fontSize: 16))
+                              .copyWith(height: 1.25),
+                          const HorizontalSpacing(0, 0),
+                          const VerticalSpacing(0, 0),
+                          const VerticalSpacing(0, 0),
+                          null,
+                        ),
+                        h2: DefaultTextBlockStyle(
+                          (theme.textTheme.bodyLarge ??
+                                  const TextStyle(fontSize: 16))
+                              .copyWith(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w600,
+                                height: 1.25,
+                              ),
+                          const HorizontalSpacing(0, 0),
+                          const VerticalSpacing(6, 0),
+                          const VerticalSpacing(0, 0),
+                          null,
+                        ),
                       ),
-                      h2: DefaultTextBlockStyle(
-                        (theme.textTheme.bodyLarge ??
-                                const TextStyle(fontSize: 16))
-                            .copyWith(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w600,
-                              height: 1.25,
-                            ),
-                        const HorizontalSpacing(0, 0),
-                        const VerticalSpacing(6, 0),
-                        const VerticalSpacing(0, 0),
-                        null,
-                      ),
+                      // ignore: experimental_member_use
+                      onKeyPressed: (event, _) =>
+                          handleSelectionSafeDeleteKey(_quill, event),
                     ),
-                    // ignore: experimental_member_use
-                    onKeyPressed: (event, _) =>
-                        handleSelectionSafeDeleteKey(_quill, event),
                   ),
                 ),
               ),
