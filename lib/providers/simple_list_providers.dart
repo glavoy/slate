@@ -28,4 +28,4 @@ class SimpleListNotifier extends _$SimpleListNotifier {
   }
 }
 
-const simpleListNotifierProvider = simpleListProvider;
+final simpleListNotifierProvider = simpleListProvider;

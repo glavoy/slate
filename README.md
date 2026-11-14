@@ -2,6 +2,22 @@
 
 A personal productivity app for macOS, Windows, and Android — tasks, notes, a to-do list, and a metrics tracker — built with Flutter and Supabase, local-first with offline support.
 
+## Build for macOS
+
+Requires Flutter with Dart 3.13 or later, Xcode, and macOS 12 or later.
+Create the local-only `lib/env/env.dart` configuration with `Env.supabaseUrl`
+and `Env.supabaseAnonKey`, then run:
+
+```sh
+flutter pub get
+dart run build_runner build
+flutter build macos --release
+```
+
+Generated model and provider files are ignored by Git. Regenerate them after
+cloning the repository or updating code generation dependencies. The release
+app is written to `build/macos/Build/Products/Release/slate.app`.
+
 ## Features
 
 ### Tasks

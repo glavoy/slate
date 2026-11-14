@@ -194,10 +194,10 @@ class TaskAlertDayStartNotifier extends _$TaskAlertDayStartNotifier {
   }
 }
 
-const dateFormatNotifierProvider = dateFormatProvider;
-const timeFormatNotifierProvider = timeFormatProvider;
-const showCompletedTasksNotifierProvider = showCompletedTasksProvider;
-const showTrackerSectionNotifierProvider = showTrackerSectionProvider;
-const lastMainSectionNotifierProvider = lastMainSectionProvider;
-const taskAlertsEnabledNotifierProvider = taskAlertsEnabledProvider;
-const taskAlertDayStartNotifierProvider = taskAlertDayStartProvider;
+final dateFormatNotifierProvider = dateFormatProvider;
+final timeFormatNotifierProvider = timeFormatProvider;
+final showCompletedTasksNotifierProvider = showCompletedTasksProvider;
+final showTrackerSectionNotifierProvider = showTrackerSectionProvider;
+final lastMainSectionNotifierProvider = lastMainSectionProvider;
+final taskAlertsEnabledNotifierProvider = taskAlertsEnabledProvider;
+final taskAlertDayStartNotifierProvider = taskAlertDayStartProvider;

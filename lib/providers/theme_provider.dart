@@ -31,4 +31,4 @@ class ThemeNotifier extends _$ThemeNotifier {
   }
 }
 
-const themeNotifierProvider = themeProvider;
+final themeNotifierProvider = themeProvider;
