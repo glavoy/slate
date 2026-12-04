@@ -264,7 +264,11 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
       // the user picked regardless of device timezone.  For entries with an
       // explicit time, convert the local datetime to UTC normally.
       final recordedAt = selectedTime == null
-          ? DateTime.utc(selectedDate.year, selectedDate.month, selectedDate.day)
+          ? DateTime.utc(
+              selectedDate.year,
+              selectedDate.month,
+              selectedDate.day,
+            )
           : DateTime(
               selectedDate.year,
               selectedDate.month,
@@ -754,8 +758,8 @@ class _TrackerChartPanel extends StatelessWidget {
                                 (chartType == TrackerChartType.bar ? 30 : 36);
                             final chartWidth =
                                 minimumChartWidth > constraints.maxWidth
-                                    ? minimumChartWidth.toDouble()
-                                    : constraints.maxWidth;
+                                ? minimumChartWidth.toDouble()
+                                : constraints.maxWidth;
 
                             return Stack(
                               children: [
@@ -805,8 +809,9 @@ class _TrackerChartPanel extends StatelessWidget {
                                   Center(
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
-                                        color: colorScheme.surface
-                                            .withValues(alpha: 0.92),
+                                        color: colorScheme.surface.withValues(
+                                          alpha: 0.92,
+                                        ),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Padding(
@@ -818,8 +823,9 @@ class _TrackerChartPanel extends StatelessWidget {
                                           'No entries in this range',
                                           style: theme.textTheme.bodyMedium
                                               ?.copyWith(
-                                            color: colorScheme.onSurfaceVariant,
-                                          ),
+                                                color: colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
                                         ),
                                       ),
                                     ),
@@ -1021,7 +1027,9 @@ class TrackerChartControls extends StatelessWidget {
       selected: {period},
       onSelectionChanged: (selection) => onPeriodChanged(selection.first),
     );
-    return expanded ? SizedBox(width: double.infinity, child: selector) : selector;
+    return expanded
+        ? SizedBox(width: double.infinity, child: selector)
+        : selector;
   }
 
   Widget _expandButton() {
@@ -1037,7 +1045,9 @@ class TrackerChartControls extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return ButtonStyle(
       visualDensity: VisualDensity.compact,
-      padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 6)),
+      padding: WidgetStateProperty.all(
+        const EdgeInsets.symmetric(horizontal: 6),
+      ),
       textStyle: WidgetStateProperty.all(const TextStyle(fontSize: 12)),
       backgroundColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
@@ -1056,8 +1066,18 @@ class TrackerChartControls extends StatelessWidget {
 
   String _mobileDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[date.month - 1]} ${date.day} ${date.year}';
   }
@@ -1259,8 +1279,7 @@ class _TrackerBarChart extends StatelessWidget {
           maxY: maxY,
           yInterval: yInterval,
           formatDate: formatDate,
-          topLabelGetter: (index) =>
-              showTopLabels && points[index].value > 0
+          topLabelGetter: (index) => showTopLabels && points[index].value > 0
               ? formatValue(points[index].value)
               : '',
         ),
@@ -1412,10 +1431,7 @@ FlTitlesData _titlesData({
 }
 
 double _chartMaxY(List<TrackerChartPoint> points) {
-  final maxValue = points.fold<double>(
-    0,
-    (m, p) => p.value > m ? p.value : m,
-  );
+  final maxValue = points.fold<double>(0, (m, p) => p.value > m ? p.value : m);
   if (maxValue <= 0) return 5;
   final interval = _niceInterval(maxValue * 1.1);
   return ((maxValue * 1.1) / interval).ceil() * interval;
@@ -1426,8 +1442,9 @@ double _niceInterval(double range) {
   if (range <= 0) return 1;
   final raw = range / 5;
   if (raw < 1) return 1;
-  final magnitude =
-      math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+  final magnitude = math
+      .pow(10, (math.log(raw) / math.ln10).floor())
+      .toDouble();
   final residual = raw / magnitude;
   final double nice;
   if (residual <= 1) {
@@ -1477,8 +1494,19 @@ String _shortPointLabel(
 }
 
 const _monthAbbrs = [
-  '', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+  '',
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
 ];
 
 String _monthAbbr(int month) => _monthAbbrs[month.clamp(1, 12)];

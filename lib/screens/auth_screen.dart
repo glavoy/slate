@@ -156,13 +156,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     onPressed: _busy
                         ? null
                         : () => setState(() {
-                              _mode = isSignIn ? _Mode.signUp : _Mode.signIn;
-                              _error = null;
-                              _info = null;
-                            }),
-                    child: Text(isSignIn
-                        ? "Don't have an account? Sign up"
-                        : 'Already have an account? Sign in'),
+                            _mode = isSignIn ? _Mode.signUp : _Mode.signIn;
+                            _error = null;
+                            _info = null;
+                          }),
+                    child: Text(
+                      isSignIn
+                          ? "Don't have an account? Sign up"
+                          : 'Already have an account? Sign in',
+                    ),
                   ),
                 ],
               ),

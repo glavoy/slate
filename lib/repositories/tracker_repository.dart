@@ -47,7 +47,12 @@ class TrackerRepository {
     );
   }
 
-  Future<void> updateMetric(String id, {String? name, String? unit, bool clearUnit = false}) async {
+  Future<void> updateMetric(
+    String id, {
+    String? name,
+    String? unit,
+    bool clearUnit = false,
+  }) async {
     final now = nowIso();
     final parts = <String>[];
     final args = <dynamic>[];
@@ -64,7 +69,11 @@ class TrackerRepository {
     }
     if (parts.isEmpty) return;
 
-    parts.addAll(["updated_at = ?", "client_modified_at = ?", "sync_status = 'pending'"]);
+    parts.addAll([
+      "updated_at = ?",
+      "client_modified_at = ?",
+      "sync_status = 'pending'",
+    ]);
     args.addAll([now, now, id]);
 
     _local.execute(
@@ -175,7 +184,11 @@ class TrackerRepository {
     }
     if (parts.isEmpty) return;
 
-    parts.addAll(["updated_at = ?", "client_modified_at = ?", "sync_status = 'pending'"]);
+    parts.addAll([
+      "updated_at = ?",
+      "client_modified_at = ?",
+      "sync_status = 'pending'",
+    ]);
     args.addAll([now, now, id]);
 
     _local.execute(

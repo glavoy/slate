@@ -30,8 +30,18 @@ class TrackerMetrics extends _$TrackerMetrics {
     return m;
   }
 
-  Future<void> editMetric(String id, {String? name, String? unit, bool clearUnit = false}) async {
-    await _repo().updateMetric(id, name: name, unit: unit, clearUnit: clearUnit);
+  Future<void> editMetric(
+    String id, {
+    String? name,
+    String? unit,
+    bool clearUnit = false,
+  }) async {
+    await _repo().updateMetric(
+      id,
+      name: name,
+      unit: unit,
+      clearUnit: clearUnit,
+    );
     ref.invalidateSelf();
   }
 

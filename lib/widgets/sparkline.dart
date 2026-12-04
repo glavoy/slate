@@ -84,8 +84,7 @@ class _SparklinePainter extends CustomPainter {
 
     // Last point dot
     final lastX = (values.length - 1) * dx;
-    final lastY = size.height -
-        ((values.last - minV) / span) * size.height;
+    final lastY = size.height - ((values.last - minV) / span) * size.height;
     final dotPaint = Paint()..color = color;
     canvas.drawCircle(Offset(lastX, lastY), strokeWidth + 1, dotPaint);
   }

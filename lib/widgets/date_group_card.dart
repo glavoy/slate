@@ -23,11 +23,11 @@ class DateGroupCard extends StatelessWidget {
 
     final cardColor = isOverdueGroup
         ? (isDark
-            ? Colors.red.shade900.withValues(alpha: 0.35)
-            : Colors.red.shade50)
+              ? Colors.red.shade900.withValues(alpha: 0.35)
+              : Colors.red.shade50)
         : (isDark
-            ? colorScheme.surfaceContainerHigh
-            : colorScheme.surfaceContainerHighest);
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.surfaceContainerHighest);
 
     final headerColor = isOverdueGroup
         ? Colors.red.shade300
