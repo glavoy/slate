@@ -36,6 +36,7 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 - **Tags** — add tags under a note's title (with suggestions from tags you already use). Each tag gets its own colour; tap a tag above the list to show only those notes.
 - On desktop the notes list can be hidden (sidebar button or ⌘/Ctrl+\\) for a wider editor.
 - Debounced auto-save while you type.
+- **History** — browse earlier versions of a note on a slider and restore one (the text it replaces is kept too). A version is saved at most every 10 minutes while you edit and kept for 90 days; viewing history needs a connection.
 - Soft-delete with a Trash view to restore or permanently delete.
 
 ### To Do

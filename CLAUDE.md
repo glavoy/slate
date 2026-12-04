@@ -98,6 +98,8 @@ Use the Supabase CLI for all schema changes. Create a timestamped migration with
 
 The local SQLite schema mirrors these tables and adds sync bookkeeping columns: `sync_status` (`'pending'`/`'synced'`), `client_modified_at`, `last_synced_at`, `sync_deleted_at`, `pending_delete`. See `lib/local/local_database.dart` for the full schema.
 
+`note_versions` is the one **server-only** table — note history. A trigger on `notes` (`snapshot_note_version`) saves the previous title/content when they change, at most once per 10 minutes per note, and prunes versions older than 90 days. The app reads it on demand through `NoteHistoryRepository` (online only) and inserts a snapshot of the current text itself before a restore; restoring is then an ordinary local note edit. It is deliberately not synced into SQLite and not in the realtime publication — do not add it to `_syncedTables`/`_columnsFor`.
+
 `task_alerts` is the one **local-only** table — in-app due alert state (snooze/dismiss) that never leaves the device. It has no Supabase counterpart and is deliberately absent from `_syncedTables`, `SyncService._columnsFor`, and `_boolColumns`; do not add it to any of them. `clearCachedData()` wipes it on sign-out alongside the synced tables. Rows are keyed on the occurrence's resolved due instant (`due_at`), so editing a dismissed task's date or time re-arms its alert rather than staying silently dismissed.
 
 ## Other docs in the repo

@@ -305,6 +305,13 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
             style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
           ),
           actions: [
+            if (_isWide && _selectedNoteId != null)
+              IconButton(
+                icon: const Icon(Icons.history),
+                iconSize: 20,
+                tooltip: 'Note history',
+                onPressed: () => _editorController.showHistory(context),
+              ),
             IconButton(
               icon: const Icon(Icons.delete_sweep_outlined),
               iconSize: 20,

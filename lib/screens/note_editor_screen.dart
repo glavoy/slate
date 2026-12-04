@@ -26,6 +26,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         title: const Text('Note'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.history),
+            iconSize: 20,
+            tooltip: 'Note history',
+            onPressed: () => _editorController.showHistory(context),
+          ),
+          IconButton(
             icon: const Icon(Icons.delete_outline),
             iconSize: 20,
             tooltip: 'Delete note',

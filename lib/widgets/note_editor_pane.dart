@@ -6,12 +6,14 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/note.dart';
+import '../providers/note_history_providers.dart';
 import '../providers/note_providers.dart';
 import '../providers/settings_providers.dart';
 import '../providers/supabase_provider.dart';
 import '../repositories/note_repository.dart';
 import '../utils/date_utils.dart';
 import '../utils/note_tags.dart';
+import 'note_history_dialog.dart';
 import 'note_tag_bar.dart';
 import 'rich_text_editor.dart';
 
@@ -68,13 +70,16 @@ class NoteEditorController {
   int _generation = 0;
   VoidCallback? _focusTitleFn;
   Future<void> Function(BuildContext)? _deleteFn;
+  Future<void> Function(BuildContext)? _historyFn;
 
   int _register({
     required VoidCallback focusTitle,
     required Future<void> Function(BuildContext) delete,
+    required Future<void> Function(BuildContext) history,
   }) {
     _focusTitleFn = focusTitle;
     _deleteFn = delete;
+    _historyFn = history;
     return ++_generation;
   }
 
@@ -82,8 +87,13 @@ class NoteEditorController {
     if (_generation == gen) {
       _focusTitleFn = null;
       _deleteFn = null;
+      _historyFn = null;
     }
   }
+
+  /// Opens the history browser for the note in the registered pane.
+  Future<void> showHistory(BuildContext context) =>
+      _historyFn?.call(context) ?? Future.value();
 
   void focusTitle() => _focusTitleFn?.call();
   Future<void> confirmDelete(BuildContext context) =>
@@ -159,6 +169,7 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
       _controllerGeneration = widget.controller!._register(
         focusTitle: _focusTitle,
         delete: _confirmDelete,
+        history: _showHistory,
       );
     }
   }
@@ -295,6 +306,43 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
       _initialized = false;
       await ref.read(noteListProvider.notifier).delete(widget.noteId);
       if (context.mounted) widget.onDelete?.call();
+    }
+  }
+
+  Future<void> _showHistory(BuildContext context) async {
+    if (!_initialized) return;
+    // Persist any pending edit first, so "current" is what's on screen.
+    _debounce?.cancel();
+    _flushIfDirty();
+    final restored = await showNoteHistoryDialog(
+      context,
+      noteId: widget.noteId,
+      currentTitle: _titleController.text,
+      currentContent: _serializedContent,
+    );
+    ref.invalidate(noteVersionsProvider(widget.noteId));
+    if (restored == null || !mounted) return;
+
+    // Apply as a local edit: it saves and syncs like typing would, and the
+    // text it replaces is already kept as a version (see the dialog).
+    _applyingRemote = true;
+    try {
+      _titleController.text = restored.title;
+      _quill.document = documentFromStoredContent(restored.content);
+      _quill.updateSelection(
+        const TextSelection.collapsed(offset: 0),
+        ChangeSource.local,
+      );
+    } finally {
+      _applyingRemote = false;
+    }
+    _flushIfDirty();
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Version restored. The replaced text is in history.'),
+        ),
+      );
     }
   }
 
