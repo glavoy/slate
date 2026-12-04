@@ -5,6 +5,9 @@ import '../models/recurrence.dart';
 import '../providers/settings_providers.dart';
 import '../providers/task_providers.dart';
 import '../utils/date_utils.dart' as du;
+import '../utils/recurrence_utils.dart';
+
+enum _EndMode { never, onDate, after }
 
 class AddEditTaskSheet extends ConsumerStatefulWidget {
   final Task? task;
@@ -28,6 +31,13 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
   late DateTime _dueDate;
   late TimeOfDay _dueTime;
   late RecurrenceType _recurrence;
+  // Custom (monthly by weekday) rule being edited.
+  late int _ruleWeekday;
+  late Set<int> _ruleOrdinals;
+  // Series end condition.
+  late _EndMode _endMode;
+  late DateTime _until;
+  late final TextEditingController _countCtrl;
   bool _saving = false;
 
   bool get _isNew => widget.task == null;
@@ -49,12 +59,25 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
       _dueDate = DateUtils.addDaysToDate(_dueDate, 1);
     }
     _recurrence = t?.recurrence ?? RecurrenceType.none;
+    final rule = t?.monthlyWeekdayRule ?? MonthlyWeekdayRule.fromDate(_dueDate);
+    _ruleWeekday = rule.weekday;
+    _ruleOrdinals = rule.ordinals.toSet();
+    _endMode = t?.recurrenceCount != null
+        ? _EndMode.after
+        : t?.recurrenceUntil != null
+        ? _EndMode.onDate
+        : _EndMode.never;
+    _until =
+        t?.recurrenceUntil ??
+        DateTime(_dueDate.year, _dueDate.month + 3, _dueDate.day);
+    _countCtrl = TextEditingController(text: '${t?.recurrenceCount ?? 10}');
   }
 
   @override
   void dispose() {
     _titleCtrl.dispose();
     _notesCtrl.dispose();
+    _countCtrl.dispose();
     super.dispose();
   }
 
@@ -76,9 +99,72 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
     if (picked != null) setState(() => _dueTime = picked);
   }
 
+  Future<void> _pickUntil() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _until,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) setState(() => _until = picked);
+  }
+
+  void _onRecurrenceChanged(RecurrenceType? value) {
+    if (value == null) return;
+    setState(() {
+      if (value == RecurrenceType.monthlyWeekday &&
+          _recurrence != RecurrenceType.monthlyWeekday) {
+        // Start from the due date's own weekday and week of the month.
+        final rule = MonthlyWeekdayRule.fromDate(_dueDate);
+        _ruleWeekday = rule.weekday;
+        _ruleOrdinals = rule.ordinals.toSet();
+      }
+      _recurrence = value;
+    });
+  }
+
+  int? get _parsedCount {
+    final n = int.tryParse(_countCtrl.text.trim());
+    return n != null && n >= 1 && n <= 999 ? n : null;
+  }
+
+  RecurrenceSettings get _settings {
+    if (_recurrence == RecurrenceType.none) return RecurrenceSettings.none;
+    return RecurrenceSettings(
+      type: _recurrence,
+      rule: _recurrence == RecurrenceType.monthlyWeekday
+          ? MonthlyWeekdayRule(
+              weekday: _ruleWeekday,
+              ordinals: _ruleOrdinals.toList(),
+            )
+          : null,
+      until: _endMode == _EndMode.onDate ? _until : null,
+      count: _endMode == _EndMode.after ? _parsedCount : null,
+    );
+  }
+
+  // The date the (first) occurrence will land on once the rule is applied.
+  DateTime get _effectiveDueDate => firstOccurrenceOnOrAfter(
+    _isEditAll ? widget.task!.dueDate : _dueDate,
+    _settings,
+  );
+
+  String? get _endError {
+    if (_recurrence == RecurrenceType.none) return null;
+    if (_endMode == _EndMode.after && _parsedCount == null) {
+      return 'Enter a number from 1 to 999';
+    }
+    if (_endMode == _EndMode.onDate &&
+        DateUtils.dateOnly(_until).isBefore(_effectiveDueDate)) {
+      return 'End date is before the first occurrence';
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     final title = _titleCtrl.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty || _endError != null) return;
+    final recurrence = _settings;
     final notes = _notesCtrl.text.trim().isEmpty
         ? null
         : _notesCtrl.text.trim();
@@ -93,7 +179,7 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
           dueDate: _dueDate,
           dueTime: _dueTime,
           notes: notes,
-          recurrence: _recurrence,
+          recurrence: recurrence,
         );
       } else if (_isEditAll) {
         await notifier.editAllInSeries(
@@ -101,7 +187,7 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
           title: title,
           dueTime: _dueTime,
           notes: notes,
-          recurrence: _recurrence,
+          recurrence: recurrence,
         );
       } else {
         await notifier.editTask(
@@ -110,7 +196,7 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
           dueDate: _dueDate,
           dueTime: _dueTime,
           notes: notes,
-          recurrence: _recurrence,
+          recurrence: recurrence,
         );
       }
 
@@ -158,7 +244,7 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
           if (_isEditAll) ...[
             const SizedBox(height: 4),
             Text(
-              'Updates title, time, notes, and recurrence for all remaining tasks in this series.',
+              'Updates title, time, notes, repeat, and end for all remaining tasks in this series.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
               ),
@@ -273,11 +359,19 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
             items: RecurrenceType.values
                 .map((r) => DropdownMenuItem(value: r, child: Text(r.label)))
                 .toList(),
-            onChanged: (v) => setState(() => _recurrence = v!),
+            onChanged: _onRecurrenceChanged,
           ),
+          if (_recurrence == RecurrenceType.monthlyWeekday) ...[
+            const SizedBox(height: 10),
+            _buildCustomRule(theme, dateStyle),
+          ],
+          if (_recurrence != RecurrenceType.none) ...[
+            const SizedBox(height: 10),
+            _buildEnds(theme, dateStyle),
+          ],
           const SizedBox(height: 14),
           FilledButton(
-            onPressed: _saving ? null : _save,
+            onPressed: _saving || _endError != null ? null : _save,
             child: _saving
                 ? const SizedBox(
                     height: 20,
@@ -288,6 +382,138 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildCustomRule(ThemeData theme, DateFormatStyle dateStyle) {
+    final rule = MonthlyWeekdayRule(
+      weekday: _ruleWeekday,
+      ordinals: _ruleOrdinals.toList(),
+    );
+    final first = _effectiveDueDate;
+    final picked = _isEditAll ? widget.task!.dueDate : _dueDate;
+    final moved = !DateUtils.isSameDay(first, picked);
+    final hintStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final ordinal in const [1, 2, 3, 4, MonthlyWeekdayRule.last])
+              FilterChip(
+                label: Text(
+                  ordinal == MonthlyWeekdayRule.last
+                      ? 'Last'
+                      : du.ordinalName(ordinal),
+                ),
+                selected: _ruleOrdinals.contains(ordinal),
+                visualDensity: VisualDensity.compact,
+                onSelected: (selected) => setState(() {
+                  if (selected) {
+                    _ruleOrdinals.add(ordinal);
+                  } else if (_ruleOrdinals.length > 1) {
+                    _ruleOrdinals.remove(ordinal);
+                  }
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<int>(
+          initialValue: _ruleWeekday,
+          decoration: const InputDecoration(
+            labelText: 'Day of the week',
+            border: OutlineInputBorder(),
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+          items: [
+            for (var d = DateTime.monday; d <= DateTime.sunday; d++)
+              DropdownMenuItem(value: d, child: Text(du.weekdayFullName(d))),
+          ],
+          onChanged: (v) {
+            if (v != null) setState(() => _ruleWeekday = v);
+          },
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Repeats on the ${du.describeMonthlyWeekdayRule(rule, full: true)} '
+          'of each month'
+          '${moved ? '. ${_isEditAll ? 'Next' : 'First'}: ${du.formatDateAs(first, dateStyle)}' : ''}',
+          style: hintStyle,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEnds(ThemeData theme, DateFormatStyle dateStyle) {
+    final error = _endError;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Ends', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 6),
+        SegmentedButton<_EndMode>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: _EndMode.never, label: Text('Never')),
+            ButtonSegment(value: _EndMode.onDate, label: Text('On date')),
+            ButtonSegment(value: _EndMode.after, label: Text('After')),
+          ],
+          selected: {_endMode},
+          onSelectionChanged: (s) => setState(() => _endMode = s.first),
+        ),
+        if (_endMode == _EndMode.onDate) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _pickUntil,
+            icon: const Icon(Icons.event, size: 16),
+            label: Text(
+              du.formatDateAs(_until, dateStyle),
+              style: const TextStyle(fontSize: 13),
+            ),
+            style: OutlinedButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            ),
+          ),
+        ],
+        if (_endMode == _EndMode.after) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _countCtrl,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Occurrences',
+              helperText: _isNew
+                  ? null
+                  : 'Total in the series, counting this one as '
+                        '#${widget.task!.occurrenceIndex}',
+              border: OutlineInputBorder(),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            error,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

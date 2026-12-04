@@ -1,7 +1,6 @@
 import '../models/calendar_entry.dart';
-import '../models/recurrence.dart';
 import '../models/task.dart';
-import 'date_utils.dart';
+import 'recurrence_utils.dart';
 
 Map<DateTime, List<CalendarEntry>> buildOccurrenceMap(
   List<Task> tasks,
@@ -18,20 +17,30 @@ Map<DateTime, List<CalendarEntry>> buildOccurrenceMap(
   }
 
   for (final task in tasks) {
-    final taskDate =
-        DateTime(task.dueDate.year, task.dueDate.month, task.dueDate.day);
+    final taskDate = DateTime(
+      task.dueDate.year,
+      task.dueDate.month,
+      task.dueDate.day,
+    );
 
     // Always add the actual stored occurrence
-    add(taskDate, CalendarEntry(task: task, date: taskDate, isProjected: false));
+    add(
+      taskDate,
+      CalendarEntry(task: task, date: taskDate, isProjected: false),
+    );
 
-    // Project future occurrences within range
-    if (task.recurrence != RecurrenceType.none) {
-      var projected = nextOccurrence(taskDate, task.recurrence);
-      while (!projected.isAfter(rangeEnd)) {
-        add(projected,
-            CalendarEntry(task: task, date: projected, isProjected: true));
-        projected = nextOccurrence(projected, task.recurrence);
-      }
+    // Project future occurrences within range, stopping where the series
+    // ends (end date or occurrence count).
+    var projected = nextOccurrenceForTask(task);
+    var index = task.occurrenceIndex + 1;
+    final settings = task.recurrenceSettings;
+    while (projected != null && !projected.isAfter(rangeEnd)) {
+      add(
+        projected,
+        CalendarEntry(task: task, date: projected, isProjected: true),
+      );
+      projected = nextOccurrenceAfter(projected, index, settings);
+      index++;
     }
   }
 

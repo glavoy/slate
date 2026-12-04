@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
 import '../models/calendar_entry.dart';
 import '../models/recurrence.dart';
+import '../utils/recurrence_utils.dart';
 import '../providers/calendar_providers.dart';
 import '../providers/settings_providers.dart';
 import '../utils/date_utils.dart' as du;
@@ -292,7 +293,7 @@ class _ProjectedTaskTileState extends ConsumerState<_ProjectedTaskTile> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
-                    task.recurrence.label,
+                    describeRecurrence(task),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colorScheme.onPrimaryContainer.withValues(
                         alpha: 0.8,

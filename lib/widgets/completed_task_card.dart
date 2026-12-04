@@ -5,6 +5,7 @@ import '../models/task.dart';
 import '../providers/settings_providers.dart';
 import '../providers/task_providers.dart';
 import '../utils/date_utils.dart' as du;
+import '../utils/recurrence_utils.dart';
 
 class CompletedTaskCard extends ConsumerWidget {
   final Task task;
@@ -17,15 +18,17 @@ class CompletedTaskCard extends ConsumerWidget {
   Future<void> _handleUndo(BuildContext context, WidgetRef ref) async {
     if (_isRecurring && _hasSeries) {
       final dateStyle = ref.read(dateFormatNotifierProvider);
-      final nextDue = du.formatDateAs(
-          du.nextOccurrence(task.dueDate, task.recurrence), dateStyle);
+      final next = nextOccurrenceForTask(task);
+      final nextNote = next == null
+          ? ''
+          : '\n\nThe next scheduled occurrence '
+                '(${du.formatDateAs(next, dateStyle)}) will be removed.';
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Restore task?'),
           content: Text(
-            '"${task.title}" will be moved back to active.\n\n'
-            'The next scheduled occurrence ($nextDue) will be removed.',
+            '"${task.title}" will be moved back to active.$nextNote',
           ),
           actions: [
             TextButton(
@@ -103,8 +106,9 @@ class CompletedTaskCard extends ConsumerWidget {
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurface.withValues(alpha: 0.5),
                       decoration: TextDecoration.lineThrough,
-                      decorationColor:
-                          colorScheme.onSurface.withValues(alpha: 0.4),
+                      decorationColor: colorScheme.onSurface.withValues(
+                        alpha: 0.4,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 2),

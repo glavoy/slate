@@ -18,6 +18,15 @@ class LocalDatabase {
     return local;
   }
 
+  /// Wraps an already-open database (tests: e.g. one holding an older schema
+  /// to exercise the migration).
+  factory LocalDatabase.fromDatabase(Database database) {
+    final local = LocalDatabase._();
+    local._db = database;
+    local._createSchema();
+    return local;
+  }
+
   Database? _db;
 
   Database get db {
@@ -57,6 +66,10 @@ class LocalDatabase {
         recurrence TEXT NOT NULL DEFAULT 'none',
         due_time TEXT,
         series_id TEXT,
+        recurrence_rule TEXT,
+        recurrence_until TEXT,
+        recurrence_count INTEGER,
+        occurrence_index INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
         completed_at TEXT,
         updated_at TEXT NOT NULL,
@@ -185,6 +198,23 @@ class LocalDatabase {
     if (addedServerVersion) {
       for (final table in _syncedTables) {
         deleteMeta('pull_hwm_$table');
+      }
+    }
+
+    // Recurrence rule + end-condition columns. Server defaults match these,
+    // so no re-pull is needed.
+    final taskColumns = select(
+      'PRAGMA table_info(tasks)',
+    ).map((row) => row['name'] as String).toSet();
+    const recurrenceColumns = {
+      'recurrence_rule': 'TEXT',
+      'recurrence_until': 'TEXT',
+      'recurrence_count': 'INTEGER',
+      'occurrence_index': 'INTEGER NOT NULL DEFAULT 1',
+    };
+    for (final entry in recurrenceColumns.entries) {
+      if (!taskColumns.contains(entry.key)) {
+        execute('ALTER TABLE tasks ADD COLUMN ${entry.key} ${entry.value}');
       }
     }
   }

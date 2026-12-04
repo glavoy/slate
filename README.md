@@ -24,7 +24,7 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 - Title, due date, due time, and notes.
 - **List view** groups active items into Overdue and Upcoming, with a separate Completed footer (undo or permanently delete).
 - **Calendar view** (toggle in-page) shows a weekly or monthly grid; pick a day to see and manage that day's tasks.
-- **Recurring tasks** — daily, weekly, monthly, yearly. Completing one occurrence schedules the next; future occurrences are projected on the calendar.
+- **Recurring tasks** — daily, every weekday, weekly, every 2 weeks, monthly, yearly, or a custom monthly-by-weekday rule (e.g. the 2nd & 4th Tuesday, the last Friday). A series can repeat forever, until a date, or for a set number of occurrences. Completing one occurrence schedules the next; future occurrences are projected on the calendar.
 - New tasks default their due time to the next full hour.
 - Right-click (desktop) opens an edit/delete menu; tap (mobile) opens the task, swipe to delete. Edit or delete a single occurrence or all remaining in a series.
 - **In-app due task alerts** — a banner appears when a task comes due; snooze or dismiss it. All-day tasks (no due time) alert at a configurable hour. There are no OS-level push notifications.

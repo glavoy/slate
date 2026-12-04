@@ -9,6 +9,7 @@ import '../models/recurrence.dart';
 import '../models/task.dart';
 import '../sync/sync_service.dart';
 import '../utils/date_utils.dart';
+import '../utils/recurrence_utils.dart';
 
 class TaskRepository {
   TaskRepository(this._client);
@@ -73,24 +74,29 @@ class TaskRepository {
         [now, seriesId, now, now, task.id],
       );
 
-      if (task.recurrence != RecurrenceType.none) {
-        final nextDue = nextOccurrence(task.dueDate, task.recurrence);
-        final nextId = _uuid.v4();
+      final nextDue = nextOccurrenceForTask(task);
+      if (nextDue != null) {
         _local.execute(
           '''
           INSERT INTO tasks (
             id, user_id, title, due_date, notes, is_done, recurrence,
-            due_time, series_id, created_at, completed_at, updated_at,
-            sync_status, client_modified_at, pending_delete
-          ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, 'pending', ?, 0)
+            recurrence_rule, recurrence_until, recurrence_count,
+            occurrence_index, due_time, series_id, created_at, completed_at,
+            updated_at, sync_status, client_modified_at, pending_delete
+          ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?,
+            'pending', ?, 0)
           ''',
           [
-            nextId,
+            _uuid.v4(),
             userId,
             task.title,
-            nextDue.toIso8601String().substring(0, 10),
+            _dateColumn(nextDue),
             task.notes,
-            task.recurrence.name,
+            task.recurrence.toJson(),
+            task.recurrenceSettings.ruleColumn,
+            task.recurrenceSettings.untilColumn,
+            task.recurrenceSettings.countColumn,
+            task.occurrenceIndex + 1,
             task.dueTime,
             seriesId,
             now,
@@ -119,11 +125,8 @@ class TaskRepository {
         [now, now, task.id],
       );
 
-      if (task.recurrence != RecurrenceType.none && task.seriesId != null) {
-        final nextDue = nextOccurrence(
-          task.dueDate,
-          task.recurrence,
-        ).toIso8601String().substring(0, 10);
+      final nextDue = nextOccurrenceForTask(task);
+      if (task.seriesId != null && nextDue != null) {
         _local.execute(
           '''
           UPDATE tasks
@@ -135,7 +138,7 @@ class TaskRepository {
             AND due_date = ?
             AND is_done = 0
           ''',
-          [now, now, task.seriesId, nextDue],
+          [now, now, task.seriesId, _dateColumn(nextDue)],
         );
       }
     });
@@ -155,26 +158,31 @@ class TaskRepository {
     required DateTime dueDate,
     required TimeOfDay dueTime,
     String? notes,
-    RecurrenceType recurrence = RecurrenceType.none,
+    RecurrenceSettings recurrence = RecurrenceSettings.none,
   }) async {
     final now = nowIso();
     final id = _uuid.v4();
-    final seriesId = recurrence != RecurrenceType.none ? _uuid.v4() : null;
+    final seriesId = recurrence.repeats ? _uuid.v4() : null;
     _local.execute(
       '''
       INSERT INTO tasks (
-        id, user_id, title, due_date, notes, is_done, recurrence, due_time,
-        series_id, created_at, completed_at, updated_at, sync_status,
-        client_modified_at, pending_delete
-      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, ?, 'pending', ?, 0)
+        id, user_id, title, due_date, notes, is_done, recurrence,
+        recurrence_rule, recurrence_until, recurrence_count, occurrence_index,
+        due_time, series_id, created_at, completed_at, updated_at,
+        sync_status, client_modified_at, pending_delete
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 1, ?, ?, ?, NULL, ?,
+        'pending', ?, 0)
       ''',
       [
         id,
         _client.auth.currentUser!.id,
         title,
-        dueDate.toIso8601String().substring(0, 10),
+        _dateColumn(firstOccurrenceOnOrAfter(dueDate, recurrence)),
         notes,
-        recurrence.name,
+        recurrence.type.toJson(),
+        recurrence.ruleColumn,
+        recurrence.untilColumn,
+        recurrence.countColumn,
         timeOfDayToString(dueTime),
         seriesId,
         now,
@@ -194,7 +202,7 @@ class TaskRepository {
     required DateTime dueDate,
     required TimeOfDay dueTime,
     String? notes,
-    required RecurrenceType recurrence,
+    required RecurrenceSettings recurrence,
   }) async {
     final now = nowIso();
     _local.execute(
@@ -205,6 +213,9 @@ class TaskRepository {
           due_time = ?,
           notes = ?,
           recurrence = ?,
+          recurrence_rule = ?,
+          recurrence_until = ?,
+          recurrence_count = ?,
           updated_at = ?,
           client_modified_at = ?,
           sync_status = 'pending'
@@ -212,10 +223,13 @@ class TaskRepository {
       ''',
       [
         title,
-        dueDate.toIso8601String().substring(0, 10),
+        _dateColumn(firstOccurrenceOnOrAfter(dueDate, recurrence)),
         timeOfDayToString(dueTime),
         notes,
-        recurrence.name,
+        recurrence.type.toJson(),
+        recurrence.ruleColumn,
+        recurrence.untilColumn,
+        recurrence.countColumn,
         now,
         now,
         taskId,
@@ -227,36 +241,59 @@ class TaskRepository {
     );
   }
 
+  /// Updates every remaining (not done) task in the series. Each row keeps its
+  /// own due date and occurrence index; a monthly-by-weekday rule change moves
+  /// each date forward to the first date matching the new rule.
   Future<void> updateAllInSeries({
     required String seriesId,
     required String title,
     required TimeOfDay dueTime,
     String? notes,
-    required RecurrenceType recurrence,
+    required RecurrenceSettings recurrence,
   }) async {
     final now = nowIso();
-    _local.execute(
-      '''
-      UPDATE tasks
-      SET title = ?,
-          due_time = ?,
-          notes = ?,
-          recurrence = ?,
-          updated_at = ?,
-          client_modified_at = ?,
-          sync_status = 'pending'
-      WHERE series_id = ? AND is_done = 0
-      ''',
-      [
-        title,
-        timeOfDayToString(dueTime),
-        notes,
-        recurrence.name,
-        now,
-        now,
-        seriesId,
-      ],
-    );
+    _local.transaction(() {
+      final rows = _local.select(
+        '''
+        SELECT id, due_date FROM tasks
+        WHERE series_id = ? AND is_done = 0 AND pending_delete = 0
+        ''',
+        [seriesId],
+      );
+      for (final row in rows) {
+        final due = DateTime.parse(row['due_date'] as String);
+        _local.execute(
+          '''
+          UPDATE tasks
+          SET title = ?,
+              due_date = ?,
+              due_time = ?,
+              notes = ?,
+              recurrence = ?,
+              recurrence_rule = ?,
+              recurrence_until = ?,
+              recurrence_count = ?,
+              updated_at = ?,
+              client_modified_at = ?,
+              sync_status = 'pending'
+          WHERE id = ?
+          ''',
+          [
+            title,
+            _dateColumn(firstOccurrenceOnOrAfter(due, recurrence)),
+            timeOfDayToString(dueTime),
+            notes,
+            recurrence.type.toJson(),
+            recurrence.ruleColumn,
+            recurrence.untilColumn,
+            recurrence.countColumn,
+            now,
+            now,
+            row['id'],
+          ],
+        );
+      }
+    });
     SyncService.instance.schedulePush();
   }
 
@@ -276,6 +313,8 @@ class TaskRepository {
     );
     SyncService.instance.schedulePush();
   }
+
+  static String _dateColumn(DateTime d) => d.toIso8601String().substring(0, 10);
 
   Task _taskFromRow(Map<String, Object?> row) {
     return Task.fromJson({...row, 'is_done': sqlToBool(row['is_done'])});

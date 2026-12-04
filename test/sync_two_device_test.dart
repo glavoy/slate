@@ -285,6 +285,39 @@ void main() {
     laptop = TestDevice(remote);
   });
 
+  test(
+    'recurrence rule and end condition round-trip between devices',
+    () async {
+      phone.local.execute(
+        '''
+      INSERT INTO tasks (
+        id, user_id, title, due_date, is_done, recurrence, recurrence_rule,
+        recurrence_until, recurrence_count, occurrence_index, series_id,
+        created_at, updated_at, sync_status, client_modified_at, pending_delete
+      ) VALUES ('r1', ?, 'Team sync', '2026-12-08', 0, 'monthly_weekday', ?,
+        '2027-06-30', 6, 2, 's1', ?, ?, 'pending', ?, 0)
+      ''',
+        [_userId, '{"weekday":2,"ordinals":[2,4]}', t(0), t(0), t(0)],
+      );
+      await phone.sync();
+
+      final server = remote.rows('tasks').firstWhere((r) => r['id'] == 'r1');
+      expect(server['recurrence'], 'monthly_weekday');
+      expect(server['recurrence_count'], 6);
+      expect(server['occurrence_index'], 2);
+
+      await laptop.sync();
+      final row = laptop.local.selectOne('SELECT * FROM tasks WHERE id = ?', [
+        'r1',
+      ])!;
+      expect(row['recurrence'], 'monthly_weekday');
+      expect(row['recurrence_rule'], '{"weekday":2,"ordinals":[2,4]}');
+      expect(row['recurrence_until'], '2027-06-30');
+      expect(row['recurrence_count'], 6);
+      expect(row['occurrence_index'], 2);
+    },
+  );
+
   test('the reported bug: a stale pending edit cannot destroy a newer remote '
       'edit — it becomes a conflicted copy instead', () async {
     phone.createNote(

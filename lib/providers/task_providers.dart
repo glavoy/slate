@@ -62,7 +62,7 @@ class TaskList extends _$TaskList {
     required DateTime dueDate,
     required TimeOfDay dueTime,
     String? notes,
-    RecurrenceType recurrence = RecurrenceType.none,
+    RecurrenceSettings recurrence = RecurrenceSettings.none,
   }) async {
     await _repo().createTask(
       title: title,
@@ -80,7 +80,7 @@ class TaskList extends _$TaskList {
     required DateTime dueDate,
     required TimeOfDay dueTime,
     String? notes,
-    required RecurrenceType recurrence,
+    required RecurrenceSettings recurrence,
   }) async {
     await _repo().updateTask(
       taskId: taskId,
@@ -98,7 +98,7 @@ class TaskList extends _$TaskList {
     required String title,
     required TimeOfDay dueTime,
     String? notes,
-    required RecurrenceType recurrence,
+    required RecurrenceSettings recurrence,
   }) async {
     await _repo().updateAllInSeries(
       seriesId: seriesId,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import '../models/task.dart';
 import '../models/recurrence.dart';
+import '../utils/recurrence_utils.dart';
 import '../providers/settings_providers.dart';
 import '../providers/task_providers.dart';
 import '../utils/date_utils.dart' as du;
@@ -297,7 +298,7 @@ class _TaskCardState extends ConsumerState<TaskCard> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      task.recurrence.label,
+                      describeRecurrence(task),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colorScheme.onPrimaryContainer,
                       ),
