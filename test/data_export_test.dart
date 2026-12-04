@@ -232,7 +232,7 @@ void main() {
       note('n4', 'Raw', '| a_b |\n|---|\n*kept*', format: 'markdown');
 
       db.execute(
-        '''INSERT INTO simple_list (user_id, content, updated_at,
+        '''INSERT INTO todo_list (user_id, content, updated_at,
            client_modified_at) VALUES ('u1', ?, ?, ?)''',
         [
           jsonEncode([
@@ -306,7 +306,7 @@ void main() {
     test('backup JSON drops deleted rows and sync bookkeeping', () {
       final json = jsonDecode(unzip()['slate-backup.json']!) as Map;
       expect(json['format'], 'slate-backup');
-      expect(json['version'], 1);
+      expect(json['version'], 2);
       expect(json['exported_at'], '2026-12-04T00:00:00.000Z');
       final tables = json['tables'] as Map;
       expect(tables.keys, exportedTables);
@@ -330,7 +330,7 @@ void main() {
       expect((tables['notes'] as List).last['format'], 'markdown');
       expect((tables['notes'] as List).first['pinned'], true);
       expect((tables['tracker_entries'] as List).length, 2);
-      expect((tables['simple_list'] as List).single['content'], isNotEmpty);
+      expect((tables['todo_list'] as List).single['content'], isNotEmpty);
     });
 
     test('CSV and Markdown contents', () {

@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:slate/models/simple_list.dart';
-import 'package:slate/providers/simple_list_providers.dart';
-import 'package:slate/widgets/simple_list_section.dart';
+import 'package:slate/models/todo_list.dart';
+import 'package:slate/providers/todo_list_providers.dart';
+import 'package:slate/widgets/todo_list_section.dart';
 
-class _FakeSimpleListNotifier extends SimpleListNotifier {
-  _FakeSimpleListNotifier(this.initialContent);
+class _FakeTodoListNotifier extends TodoListNotifier {
+  _FakeTodoListNotifier(this.initialContent);
 
   final String initialContent;
   final saved = <String>[];
 
   @override
-  Future<SimpleList> build() async => _list(initialContent);
+  Future<TodoList> build() async => _list(initialContent);
 
   @override
   Future<void> save(String content) async {
@@ -24,27 +24,27 @@ class _FakeSimpleListNotifier extends SimpleListNotifier {
 
   void emit(String content) => state = AsyncData(_list(content));
 
-  static SimpleList _list(String content) => SimpleList(
+  static TodoList _list(String content) => TodoList(
     userId: 'user-1',
     content: content,
     updatedAt: DateTime.now().toUtc(),
   );
 }
 
-Future<_FakeSimpleListNotifier> _pumpTodoList(
+Future<_FakeTodoListNotifier> _pumpTodoList(
   WidgetTester tester, {
   required String initialContent,
 }) async {
-  late _FakeSimpleListNotifier fake;
+  late _FakeTodoListNotifier fake;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        simpleListProvider.overrideWith(() {
-          fake = _FakeSimpleListNotifier(initialContent);
+        todoListProvider.overrideWith(() {
+          fake = _FakeTodoListNotifier(initialContent);
           return fake;
         }),
       ],
-      child: const MaterialApp(home: Scaffold(body: SimpleListSection())),
+      child: const MaterialApp(home: Scaffold(body: TodoListSection())),
     ),
   );
   await tester.pumpAndSettle();

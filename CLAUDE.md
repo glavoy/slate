@@ -35,7 +35,7 @@ Run `dart format .` and `flutter analyze` before committing. Release versioning 
 
 ## Architecture
 
-**Navigation:** No router. `MainScreen` uses an `IndexedStack` (all visible sections stay mounted simultaneously) with adaptive navigation — `NavigationRail` on macOS/desktop, `NavigationBar` on Android. The primary destinations are Tasks, Notes, Tracker, and To Do; Settings is also available from the navigation UI. Section-to-screen names do not all match: Tasks is `HomeScreen` (`lib/screens/home_screen.dart`) and To Do is `TodoScreen`, a thin wrapper around `SimpleListSection` backed by the `simple_list` table.
+**Navigation:** No router. `MainScreen` uses an `IndexedStack` (all visible sections stay mounted simultaneously) with adaptive navigation — `NavigationRail` on macOS/desktop, `NavigationBar` on Android. The primary destinations are Tasks, Notes, Tracker, and To Do; Settings is also available from the navigation UI. Section-to-screen names do not all match: Tasks is `HomeScreen` (`lib/screens/home_screen.dart`) and To Do is `TodoScreen`, a thin wrapper around `TodoListSection` backed by the `todo_list` table (renamed from `simple_list`; `LocalDatabase._renameLegacyTables` migrates old local databases).
 
 **State:** Riverpod with code generation (`@riverpod`). The standard pattern throughout is:
 
@@ -94,7 +94,7 @@ abstract class Env {
 
 ## Supabase tables
 
-`tasks`, `simple_list`, `notes`, `tracker_metrics`, and `tracker_entries`. All have RLS enabled with `auth.uid() = user_id` policies. Realtime is enabled for all tables via the `supabase_realtime` publication. Two server-side triggers per table: `set_updated_at` stamps `updated_at`, `bump_version` increments `version` on every UPDATE — app code never sends either column.
+`tasks`, `todo_list`, `notes`, `tracker_metrics`, and `tracker_entries`. All have RLS enabled with `auth.uid() = user_id` policies. Realtime is enabled for all tables via the `supabase_realtime` publication. Two server-side triggers per table: `set_updated_at` stamps `updated_at`, `bump_version` increments `version` on every UPDATE — app code never sends either column. Table privileges are granted to `authenticated` explicitly in migrations (`20261211000000_grant_synced_tables.sql`); a fresh local stack does not add them by default, so every new table's migration needs its own `grant`.
 
 Use the Supabase CLI for all schema changes. Create a timestamped migration with `supabase migration new <description>`, validate it against a fresh local stack with `supabase start` and `supabase db reset`, then deploy it with `supabase db push`. Verify local and remote history with `supabase migration list`. `supabase/migrations/` is the single source of truth for the schema: `20260101000000_initial_schema.sql` is the full baseline and every later change is its own migration, so read them in order to learn the current schema (or check the live one with `supabase db dump --linked --schema public`). There is no separate schema snapshot to keep in sync.
 

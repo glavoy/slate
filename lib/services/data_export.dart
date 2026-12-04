@@ -18,7 +18,7 @@ import '../widgets/rich_text_editor.dart';
 const exportedTables = [
   'tasks',
   'notes',
-  'simple_list',
+  'todo_list',
   'tracker_metrics',
   'tracker_entries',
 ];
@@ -60,13 +60,16 @@ List<Object?> _decodeJsonList(Object? value) {
 const _orderBy = {
   'tasks': 'due_date, due_time, created_at',
   'notes': 'created_at',
-  'simple_list': 'updated_at',
+  'todo_list': 'updated_at',
   'tracker_metrics': 'created_at',
   'tracker_entries': 'metric_id, recorded_at',
 };
 
 const backupFileName = 'slate-backup.json';
-const backupFormatVersion = 1;
+
+/// v2 renamed the To Do table key from `simple_list` to `todo_list`; an
+/// importer should accept `simple_list` from v1 backups.
+const backupFormatVersion = 2;
 
 typedef ExportTables = Map<String, List<Map<String, Object?>>>;
 
@@ -111,7 +114,7 @@ Uint8List buildExportZip(ExportTables tables, {required DateTime exportedAt}) {
 
   add(backupFileName, buildBackupJson(tables, exportedAt: exportedAt));
   add('tasks.csv', buildTasksCsv(tables['tasks'] ?? const []));
-  add('todo.csv', buildTodoCsv(tables['simple_list'] ?? const []));
+  add('todo.csv', buildTodoCsv(tables['todo_list'] ?? const []));
 
   final noteNames = <String>{};
   for (final note in tables['notes'] ?? const <Map<String, Object?>>[]) {
@@ -218,9 +221,9 @@ String buildTasksCsv(List<Map<String, Object?>> tasks) {
 }
 
 /// One row per non-empty line of the To Do document.
-String buildTodoCsv(List<Map<String, Object?>> simpleListRows) {
+String buildTodoCsv(List<Map<String, Object?>> todoRows) {
   final rows = <List<Object?>>[];
-  for (final row in simpleListRows) {
+  for (final row in todoRows) {
     final doc = documentFromStoredContent(row['content'] as String? ?? '');
     for (final line in documentLines(doc)) {
       final text = line.ops.map((op) => op.text).join().trim();

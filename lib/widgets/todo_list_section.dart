@@ -4,20 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/simple_list_providers.dart';
+import '../providers/todo_list_providers.dart';
 import 'rich_text_editor.dart';
 
 const _debounceDuration = Duration(milliseconds: 1200);
 const _idleBeforeRemoteSync = Duration(seconds: 3);
 
-class SimpleListSection extends ConsumerStatefulWidget {
-  const SimpleListSection({super.key});
+class TodoListSection extends ConsumerStatefulWidget {
+  const TodoListSection({super.key});
 
   @override
-  ConsumerState<SimpleListSection> createState() => _SimpleListSectionState();
+  ConsumerState<TodoListSection> createState() => _TodoListSectionState();
 }
 
-class _SimpleListSectionState extends ConsumerState<SimpleListSection> {
+class _TodoListSectionState extends ConsumerState<TodoListSection> {
   late final QuillController _quill;
   final _focusNode = FocusNode();
   final _scrollController = ScrollController();
@@ -78,7 +78,7 @@ class _SimpleListSectionState extends ConsumerState<SimpleListSection> {
     final content = _serializedContent;
     _lastSavedDocument = content;
     _lastRemoteContent = content;
-    ref.read(simpleListNotifierProvider.notifier).save(content);
+    ref.read(todoListProvider.notifier).save(content);
   }
 
   void _initialize(String content) {
@@ -120,9 +120,9 @@ class _SimpleListSectionState extends ConsumerState<SimpleListSection> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final asyncList = ref.watch(simpleListNotifierProvider);
+    final asyncList = ref.watch(todoListProvider);
 
-    ref.listen(simpleListNotifierProvider, (previous, next) {
+    ref.listen(todoListProvider, (previous, next) {
       next.whenData((list) {
         if (!_initialized) {
           _initialize(list.content);

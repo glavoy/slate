@@ -84,7 +84,7 @@ class SyncService {
   static const _tables = <_SyncTable>[
     _SyncTable('tasks', 'id'),
     _SyncTable('notes', 'id'),
-    _SyncTable('simple_list', 'user_id'),
+    _SyncTable('todo_list', 'user_id'),
     _SyncTable('tracker_metrics', 'id'),
     _SyncTable(
       'tracker_entries',
@@ -452,7 +452,7 @@ class SyncService {
     RemoteRow? conflictingRow;
     if (baseVersion == null) {
       // Never seen on the server: plain insert. A unique violation means the
-      // row already exists there (simple_list primary key or a pre-migration
+      // row already exists there (todo_list primary key or a pre-migration
       // row).
       try {
         serverRow = await remote.insert(table.name, payload);
@@ -1019,7 +1019,7 @@ class SyncService {
       'pending_delete',
       'server_version',
     },
-    'simple_list' => {
+    'todo_list' => {
       'user_id',
       'content',
       'updated_at',

@@ -55,6 +55,10 @@ class LocalDatabase {
       );
     ''');
 
+    // Must run before the CREATE TABLE IF NOT EXISTS statements below, or an
+    // empty todo_list would be created first and the rename would fail.
+    _renameLegacyTables();
+
     db.execute('''
       CREATE TABLE IF NOT EXISTS tasks (
         id TEXT PRIMARY KEY,
@@ -104,7 +108,7 @@ class LocalDatabase {
     ''');
 
     db.execute('''
-      CREATE TABLE IF NOT EXISTS simple_list (
+      CREATE TABLE IF NOT EXISTS todo_list (
         user_id TEXT PRIMARY KEY,
         content TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL,
@@ -199,10 +203,47 @@ class LocalDatabase {
   static const _syncedTables = [
     'tasks',
     'notes',
-    'simple_list',
+    'todo_list',
     'tracker_metrics',
     'tracker_entries',
   ];
+
+  /// Renames local tables whose server counterpart was renamed, carrying
+  /// their pull high-water mark along so no re-pull is needed. Rows keep
+  /// their sync_status and server_version, so pending edits still push.
+  void _renameLegacyTables() {
+    const renames = {'simple_list': 'todo_list'};
+    bool exists(String table) =>
+        selectOne(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+          [table],
+        ) !=
+        null;
+
+    for (final entry in renames.entries) {
+      final from = entry.key;
+      final to = entry.value;
+      if (!exists(from)) continue;
+      transaction(() {
+        if (exists(to)) {
+          final columns = select('PRAGMA table_info($from)')
+              .map((row) => row['name'] as String)
+              .join(', ');
+          execute(
+            'INSERT OR IGNORE INTO $to ($columns) SELECT $columns FROM $from',
+          );
+          execute('DROP TABLE $from');
+        } else {
+          execute('ALTER TABLE $from RENAME TO $to');
+        }
+        final hwm = getMeta('pull_hwm_$from');
+        if (hwm != null && getMeta('pull_hwm_$to') == null) {
+          setMeta('pull_hwm_$to', hwm);
+        }
+        deleteMeta('pull_hwm_$from');
+      });
+    }
+  }
 
   /// Adds columns that CREATE TABLE IF NOT EXISTS won't add to pre-existing
   /// tables. Detection is by PRAGMA so the migration is idempotent. When

@@ -3,6 +3,60 @@ import 'package:slate/local/local_database.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
+  test('migration renames simple_list to todo_list, keeping sync state', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    db.execute(
+      'CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+    );
+    db.execute('''
+      CREATE TABLE simple_list (
+        user_id TEXT PRIMARY KEY,
+        content TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        sync_deleted_at TEXT,
+        sync_status TEXT NOT NULL DEFAULT 'synced',
+        last_synced_at TEXT,
+        client_modified_at TEXT NOT NULL,
+        pending_delete INTEGER NOT NULL DEFAULT 0,
+        server_version INTEGER
+      );
+    ''');
+    db.execute(
+      "INSERT INTO simple_list (user_id, content, updated_at, sync_status, "
+      "client_modified_at, server_version) "
+      "VALUES ('u1', 'Buy milk', 'x', 'pending', 'x', 7)",
+    );
+    db.execute(
+      "INSERT INTO sync_meta (key, value) "
+      "VALUES ('pull_hwm_simple_list', '2026-12-01T00:00:00Z')",
+    );
+
+    var local = LocalDatabase.fromDatabase(db);
+
+    bool tableExists(String name) =>
+        local.selectOne(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+          [name],
+        ) !=
+        null;
+
+    expect(tableExists('simple_list'), isFalse);
+    final row = local.selectOne('SELECT * FROM todo_list')!;
+    expect(row['user_id'], 'u1');
+    expect(row['content'], 'Buy milk');
+    expect(row['sync_status'], 'pending');
+    expect(row['server_version'], 7);
+    expect(local.getMeta('pull_hwm_todo_list'), '2026-12-01T00:00:00Z');
+    expect(local.getMeta('pull_hwm_simple_list'), isNull);
+
+    // Opening again is a no-op.
+    local = LocalDatabase.fromDatabase(db);
+    expect(tableExists('simple_list'), isFalse);
+    expect(local.select('SELECT * FROM todo_list'), hasLength(1));
+    expect(local.getMeta('pull_hwm_todo_list'), '2026-12-01T00:00:00Z');
+  });
+
   test('migration adds recurrence columns to an older tasks table', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.dispose);
@@ -99,7 +153,7 @@ void main() {
     );
     local.execute(
       '''
-      INSERT INTO simple_list (user_id, content, updated_at, client_modified_at)
+      INSERT INTO todo_list (user_id, content, updated_at, client_modified_at)
       VALUES (?, ?, ?, ?)
       ''',
       ['user-1', 'Private list', timestamp, timestamp],
@@ -147,7 +201,7 @@ void main() {
     for (final table in const [
       'tasks',
       'notes',
-      'simple_list',
+      'todo_list',
       'tracker_metrics',
       'tracker_entries',
       'task_alerts',

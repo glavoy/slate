@@ -20,7 +20,7 @@ class FakeSyncRemote implements SyncRemote {
   static const _keyColumns = {
     'tasks': 'id',
     'notes': 'id',
-    'simple_list': 'user_id',
+    'todo_list': 'user_id',
     'tracker_metrics': 'id',
     'tracker_entries': 'id',
     'note_versions': 'id',

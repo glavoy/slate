@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../widgets/simple_list_section.dart';
+import '../widgets/todo_list_section.dart';
 
 class TodoScreen extends StatelessWidget {
   const TodoScreen({super.key});
@@ -15,7 +15,7 @@ class TodoScreen extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
         ),
       ),
-      body: const SafeArea(child: SimpleListSection()),
+      body: const SafeArea(child: TodoListSection()),
     );
   }
 }
