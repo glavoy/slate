@@ -497,9 +497,8 @@ void main() {
         const TextSelection(baseOffset: 0, extentOffset: 5),
         ChangeSource.local,
       );
-      SelectionSafeDeleteAction<DeleteToLineBreakIntent>(
-        controller,
-      ).invoke(const DeleteToLineBreakIntent(forward: false));
+      SelectionSafeDeleteAction<DeleteToLineBreakIntent>(controller)
+          .invoke(const DeleteToLineBreakIntent(forward: false));
       await tester.pump();
 
       expect(controller.document.toPlainText(), ' world\n');

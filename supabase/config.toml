@@ -248,6 +248,14 @@ otp_expiry = 3600
 # subject = "You have been invited"
 # content_path = "./supabase/templates/invite.html"
 
+# Password reset sends a code ({{ .Token }}) rather than a link: the app has no
+# deep-link URL scheme, so the code is typed into its "Forgot password" screen.
+# The hosted project's Reset Password template (Dashboard → Authentication →
+# Email Templates) must include {{ .Token }} the same way.
+[auth.email.template.recovery]
+subject = "Your Slate password reset code"
+content_path = "./supabase/templates/recovery.html"
+
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]
 # enabled = true

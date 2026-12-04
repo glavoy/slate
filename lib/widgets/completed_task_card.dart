@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../models/recurrence.dart';
 import '../models/task.dart';
 import '../providers/settings_providers.dart';

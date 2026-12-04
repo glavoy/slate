@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+
 import 'recurrence.dart';
 
 part 'task.freezed.dart';

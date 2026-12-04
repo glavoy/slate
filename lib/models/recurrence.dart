@@ -90,9 +90,8 @@ class MonthlyWeekdayRule {
       other is MonthlyWeekdayRule &&
       other.weekday == weekday &&
       other.ordinals.length == ordinals.length &&
-      Iterable.generate(
-        ordinals.length,
-      ).every((i) => other.ordinals[i] == ordinals[i]);
+      Iterable.generate(ordinals.length)
+          .every((i) => other.ordinals[i] == ordinals[i]);
 
   @override
   int get hashCode => Object.hash(weekday, Object.hashAll(ordinals));

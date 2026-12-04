@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'providers/auth_provider.dart';
 import 'providers/task_providers.dart';
 import 'providers/theme_provider.dart';
@@ -86,17 +87,20 @@ class _SlateAppState extends ConsumerState<SlateApp>
         ),
         useMaterial3: true,
       ),
-      home: const _AuthGate(),
+      home: const AuthGate(),
     );
   }
 }
 
-class _AuthGate extends ConsumerWidget {
-  const _AuthGate();
+/// Shows [AuthScreen] until a user is signed in, and keeps showing it while a
+/// password reset is finishing (see [PasswordRecoveryInProgress]).
+class AuthGate extends ConsumerWidget {
+  const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    return user == null ? const AuthScreen() : const MainScreen();
+    final recovering = ref.watch(passwordRecoveryInProgressProvider);
+    return user == null || recovering ? const AuthScreen() : const MainScreen();
   }
 }
