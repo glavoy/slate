@@ -1480,7 +1480,8 @@ FlTitlesData _titlesData({
                 if (text.isEmpty) return const SizedBox.shrink();
                 return SideTitleWidget(
                   meta: meta,
-                  angle: text.length > 2 ? -math.pi / 4 : 0.0,
+                  // Always rotated, so short and long totals line up.
+                  angle: -math.pi / 4,
                   space: 2,
                   fitInside: SideTitleFitInsideData.fromTitleMeta(
                     meta,
