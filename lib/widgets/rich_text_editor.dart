@@ -395,8 +395,12 @@ class RichTextFormatToolbar extends StatelessWidget {
         TextSelection.collapsed(offset: start + text.length),
       );
       controller.formatText(start, text.length, LinkAttribute(result.url));
-      // Don't let the link style continue into whatever is typed next.
-      controller.formatSelection(Attribute.clone(Attribute.link, null));
+      // No need to stop the link style continuing into what is typed next:
+      // Quill's PreserveInlineStylesRule already keeps typing at a link's end
+      // out of the link. Do NOT "clear" it with formatSelection(link: null)
+      // here — with a collapsed caret, FormatLinkAtCaretPositionRule applies
+      // that to the whole link run touching the caret, i.e. it unlinks the
+      // text just inserted.
     }
     _withFocus(() {});
   }
