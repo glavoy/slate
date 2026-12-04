@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/note.dart';
 import '../providers/note_providers.dart';
+import '../providers/settings_providers.dart';
+import '../utils/date_utils.dart' as du;
+import '../utils/search_utils.dart';
 import '../widgets/note_editor_pane.dart';
 import 'note_editor_screen.dart';
 
@@ -49,13 +53,11 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
   }
 
   List<Note> _filtered(List<Note> notes) {
-    if (_searchQuery.isEmpty) return notes;
-    final q = _searchQuery.toLowerCase();
+    if (_searchQuery.trim().isEmpty) return notes;
     return notes
         .where(
           (n) =>
-              n.title.toLowerCase().contains(q) ||
-              noteBodyPreview(n.content).toLowerCase().contains(q),
+              matchesQuery(_searchQuery, [n.title, noteBodyPreview(n.content)]),
         )
         .toList();
   }
@@ -215,105 +217,172 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final asyncNotes = ref.watch(noteListProvider);
+    final sidebarCollapsed = ref.watch(notesSidebarCollapsedProvider);
+    void toggleSidebar() =>
+        ref.read(notesSidebarCollapsedProvider.notifier).toggle();
+    final shortcutLabel = Theme.of(context).platform == TargetPlatform.macOS
+        ? '⌘\\'
+        : 'Ctrl+\\';
 
-    return Scaffold(
-      appBar: AppBar(
-        centerTitle: false,
-        title: const Text(
-          'Notes',
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined),
-            iconSize: 20,
-            tooltip: 'Trash',
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const _TrashScreen())),
+    return CallbackShortcuts(
+      bindings: {
+        if (_isWide) ...{
+          const SingleActivator(LogicalKeyboardKey.backslash, meta: true):
+              toggleSidebar,
+          const SingleActivator(LogicalKeyboardKey.backslash, control: true):
+              toggleSidebar,
+        },
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          centerTitle: false,
+          leading: _isWide
+              ? IconButton(
+                  // Mirrored so the panel in the icon sits on the left, where
+                  // the notes list is.
+                  icon: Transform.flip(
+                    flipX: true,
+                    child: Icon(
+                      sidebarCollapsed
+                          ? Icons.view_sidebar_outlined
+                          : Icons.view_sidebar,
+                    ),
+                  ),
+                  tooltip:
+                      '${sidebarCollapsed ? 'Show' : 'Hide'} notes list ($shortcutLabel)',
+                  onPressed: toggleSidebar,
+                )
+              : null,
+          title: const Text(
+            'Notes',
+            style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
           ),
-        ],
-      ),
-      floatingActionButton: _isWide
-          ? null
-          : FloatingActionButton(
-              heroTag: 'fab_notes',
-              onPressed: () => _createNote(context, false),
-              child: const Icon(Icons.add),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.delete_sweep_outlined),
+              iconSize: 20,
+              tooltip: 'Trash',
+              onPressed: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const _TrashScreen())),
             ),
-      body: Column(
-        children: [
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 600;
-                if (isWide != _isWide) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) setState(() => _isWide = isWide);
-                  });
-                }
+          ],
+        ),
+        floatingActionButton: _isWide
+            ? null
+            : FloatingActionButton(
+                heroTag: 'fab_notes',
+                onPressed: () => _createNote(context, false),
+                child: const Icon(Icons.add),
+              ),
+        body: Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isWide = constraints.maxWidth >= 600;
+                  if (isWide != _isWide) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) setState(() => _isWide = isWide);
+                    });
+                  }
 
-                return asyncNotes.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text('Error: $e')),
-                  data: (notes) {
-                    _clearSelectionIfGone(notes);
-                    if (isWide) {
-                      return Row(
-                        children: [
-                          SizedBox(
-                            width: 280,
-                            child: _buildNoteList(
-                              context,
-                              notes,
-                              true,
-                              theme,
-                              cs,
-                            ),
-                          ),
-                          const VerticalDivider(width: 1),
-                          Expanded(
-                            child: _selectedNoteId != null
-                                ? NoteEditorPane(
-                                    key: ValueKey(_selectedNoteId),
-                                    noteId: _selectedNoteId!,
-                                    autoFocusTitle: _autoFocusTitle,
-                                    controller: _editorController,
-                                    onDelete: () => setState(() {
-                                      _selectedNoteId = null;
-                                      _autoFocusTitle = false;
-                                    }),
-                                  )
-                                : Center(
-                                    child: Text(
-                                      'Select a note',
-                                      style: TextStyle(
-                                        color: cs.onSurface.withValues(
-                                          alpha: 0.4,
+                  return asyncNotes.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(child: Text('Error: $e')),
+                    data: (notes) {
+                      _clearSelectionIfGone(notes);
+                      if (isWide) {
+                        return Row(
+                          children: [
+                            // The list keeps its full width while the outer
+                            // box animates, so it slides out instead of
+                            // reflowing.
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeInOut,
+                              width: sidebarCollapsed ? 0 : 281,
+                              child: ClipRect(
+                                child: OverflowBox(
+                                  alignment: Alignment.centerRight,
+                                  minWidth: 281,
+                                  maxWidth: 281,
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 280,
+                                        child: _buildNoteList(
+                                          context,
+                                          notes,
+                                          true,
+                                          theme,
+                                          cs,
                                         ),
-                                        fontSize: 16,
+                                      ),
+                                      const VerticalDivider(width: 1),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: _selectedNoteId != null
+                                  ? NoteEditorPane(
+                                      key: ValueKey(_selectedNoteId),
+                                      noteId: _selectedNoteId!,
+                                      autoFocusTitle: _autoFocusTitle,
+                                      controller: _editorController,
+                                      onDelete: () => setState(() {
+                                        _selectedNoteId = null;
+                                        _autoFocusTitle = false;
+                                      }),
+                                    )
+                                  : Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'Select a note',
+                                            style: TextStyle(
+                                              color: cs.onSurface.withValues(
+                                                alpha: 0.4,
+                                              ),
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                          if (sidebarCollapsed) ...[
+                                            const SizedBox(height: 12),
+                                            TextButton.icon(
+                                              icon: const Icon(
+                                                Icons.view_sidebar_outlined,
+                                              ),
+                                              label: const Text('Show notes'),
+                                              onPressed: toggleSidebar,
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
-                                  ),
-                          ),
-                        ],
-                      );
-                    }
+                            ),
+                          ],
+                        );
+                      }
 
-                    return _buildNoteList(context, notes, false, theme, cs);
-                  },
-                );
-              },
+                      return _buildNoteList(context, notes, false, theme, cs);
+                    },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _NoteListTile extends StatelessWidget {
+class _NoteListTile extends ConsumerWidget {
   final Note note;
   final bool isSelected;
   final VoidCallback onTap;
@@ -328,42 +397,33 @@ class _NoteListTile extends StatelessWidget {
     required this.onDelete,
   });
 
-  String _relativeDate(DateTime dt) {
+  String _relativeDate(
+    DateTime dt,
+    DateFormatStyle dateStyle,
+    TimeFormatStyle timeStyle,
+  ) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final diff = today.difference(DateTime(dt.year, dt.month, dt.day)).inDays;
     if (diff == 0) {
-      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      return du.formatTimeAs(TimeOfDay.fromDateTime(dt), timeStyle);
     }
     if (diff == 1) return 'Yesterday';
     if (diff < 7) return '${diff}d ago';
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final m = months[dt.month - 1];
-    return dt.year != now.year ? '$m ${dt.day}, ${dt.year}' : '$m ${dt.day}';
+    return du.formatShortDateAs(dt, dateStyle);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
+    final timeStyle = ref.watch(timeFormatNotifierProvider);
     final displayText = noteListDisplayText(note);
     final onSurface = isSelected ? cs.onPrimaryContainer : cs.onSurface;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Material(
         color: isSelected
             ? cs.primaryContainer
@@ -375,46 +435,25 @@ class _NoteListTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              displayText.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: onSurface,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _relativeDate(note.updatedAt),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: onSurface.withValues(alpha: 0.6),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        displayText.preview,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    displayText.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: onSurface,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  _relativeDate(note.updatedAt, dateStyle, timeStyle),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: onSurface.withValues(alpha: 0.6),
                   ),
                 ),
                 IconButton(

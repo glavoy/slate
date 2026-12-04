@@ -78,4 +78,28 @@ void main() {
     expect(stats.currentMonthTotal, 0);
     expect(stats.thirtyDayAverage, 0);
   });
+
+  test('last logged day total sums the entries on the latest date', () {
+    final stats = buildTrackerOverviewStats(
+      now: DateTime(2026, 5, 25, 12),
+      entries: [
+        entry('1', DateTime.utc(2026, 5, 20), 4),
+        entry('2', DateTime.utc(2026, 5, 24, 8), 2),
+        entry('3', DateTime.utc(2026, 5, 24, 18), 3),
+      ],
+    );
+
+    expect(stats.lastLoggedAt, DateTime.utc(2026, 5, 24, 18));
+    expect(stats.lastLoggedDayTotal, 5);
+  });
+
+  test('no entries means no last logged total', () {
+    final stats = buildTrackerOverviewStats(
+      now: DateTime(2026, 5, 25, 12),
+      entries: const [],
+    );
+
+    expect(stats.lastLoggedAt, isNull);
+    expect(stats.lastLoggedDayTotal, isNull);
+  });
 }

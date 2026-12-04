@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+
 import '../models/task.dart';
 import '../models/recurrence.dart';
 import '../utils/recurrence_utils.dart';
@@ -245,6 +246,7 @@ class _TaskCardState extends ConsumerState<TaskCard> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final timeStyle = ref.watch(timeFormatNotifierProvider);
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
     final taskTitleStyle = theme.textTheme.bodyMedium?.copyWith(
       fontWeight: FontWeight.w600,
       fontSize: 13,
@@ -298,7 +300,7 @@ class _TaskCardState extends ConsumerState<TaskCard> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      describeRecurrence(task),
+                      describeRecurrence(task, dateStyle),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colorScheme.onPrimaryContainer,
                       ),

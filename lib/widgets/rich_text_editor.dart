@@ -3,6 +3,25 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Adds `https://` to a bare address like "example.com", so links typed or
+/// pasted without a scheme still open. Leaves mailto:, tel: etc. alone.
+String normalizeLinkUrl(String raw) {
+  final url = raw.trim();
+  if (url.isEmpty) return url;
+  if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(url)) return url;
+  return 'https://$url';
+}
+
+/// Opens [url] in the system browser (or mail/phone app). Shared by every
+/// QuillEditor's `onLaunchUrl`. On desktop flutter_quill launches links on
+/// Cmd/Ctrl+click while editing; on mobile, long-press shows Open/Copy/Remove.
+Future<void> launchEditorLink(String url) async {
+  final uri = Uri.tryParse(normalizeLinkUrl(url));
+  if (uri == null) return;
+  await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
 
 /// Creates a Quill document from the app's stored rich-text representation.
 /// Non-Delta values are shown as ordinary text without any transformation.
@@ -188,6 +207,74 @@ class RichTextFormatToolbar extends StatelessWidget {
     );
   }
 
+  /// Range of the link under the caret/selection start, if any.
+  TextRange? _linkRangeAtSelection() {
+    final selection = controller.selection;
+    for (final offset in {selection.start, selection.start - 1}) {
+      if (offset < 0) continue;
+      final leaf = controller.document.querySegmentLeafNode(offset).leaf;
+      if (leaf != null &&
+          leaf.style.attributes.containsKey(Attribute.link.key)) {
+        return getLinkRange(leaf);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _editLink(BuildContext context) async {
+    final selection = controller.selection;
+    final existing =
+        controller.getSelectionStyle().attributes[Attribute.link.key]?.value
+            as String?;
+    final linkRange = selection.isCollapsed ? _linkRangeAtSelection() : null;
+    final start = linkRange?.start ?? selection.start;
+    final length = linkRange != null
+        ? linkRange.end - linkRange.start
+        : selection.end - selection.start;
+    final selectedText = length > 0
+        ? controller.document.getPlainText(start, length)
+        : '';
+
+    final result = await showDialog<_LinkDialogResult>(
+      context: context,
+      builder: (_) => _LinkDialog(
+        initialUrl: existing ?? '',
+        initialText: selectedText,
+        canRemove: existing != null,
+        // Text can only be typed when there is nothing selected to link.
+        showTextField: length == 0,
+      ),
+    );
+    if (result == null) {
+      editorFocusNode.requestFocus();
+      return;
+    }
+
+    if (result.remove) {
+      if (length > 0) {
+        controller.formatText(
+          start,
+          length,
+          Attribute.clone(Attribute.link, null),
+        );
+      }
+    } else if (length > 0) {
+      controller.formatText(start, length, LinkAttribute(result.url));
+    } else {
+      final text = result.text.isEmpty ? result.url : result.text;
+      controller.replaceText(
+        start,
+        0,
+        text,
+        TextSelection.collapsed(offset: start + text.length),
+      );
+      controller.formatText(start, text.length, LinkAttribute(result.url));
+      // Don't let the link style continue into whatever is typed next.
+      controller.formatSelection(Attribute.clone(Attribute.link, null));
+    }
+    _withFocus(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -281,6 +368,15 @@ class RichTextFormatToolbar extends StatelessWidget {
                     active: isCheckbox,
                     onPressed: () => _withFocus(_toggleCheckbox),
                   ),
+                  const SizedBox(width: 8),
+                  _ToggleIconButton(
+                    icon: Icons.link,
+                    tooltip: _isDesktop(context)
+                        ? 'Link (${_modifierName(context)}-click a link to open it)'
+                        : 'Link (long-press a link to open it)',
+                    active: attrs.containsKey(Attribute.link.key),
+                    onPressed: () => _editLink(context),
+                  ),
                 ],
               ),
             );
@@ -347,6 +443,118 @@ class _ToggleIconButton extends StatelessWidget {
         foregroundColor: active ? cs.onSecondaryContainer : cs.onSurface,
       ),
       onPressed: onPressed,
+    );
+  }
+}
+
+bool _isDesktop(BuildContext context) {
+  final p = Theme.of(context).platform;
+  return p == TargetPlatform.macOS ||
+      p == TargetPlatform.windows ||
+      p == TargetPlatform.linux;
+}
+
+String _modifierName(BuildContext context) =>
+    Theme.of(context).platform == TargetPlatform.macOS ? '⌘' : 'Ctrl';
+
+class _LinkDialogResult {
+  const _LinkDialogResult({required this.url, required this.text})
+    : remove = false;
+  const _LinkDialogResult.remove() : url = '', text = '', remove = true;
+
+  final String url;
+  final String text;
+  final bool remove;
+}
+
+class _LinkDialog extends StatefulWidget {
+  const _LinkDialog({
+    required this.initialUrl,
+    required this.initialText,
+    required this.canRemove,
+    required this.showTextField,
+  });
+
+  final String initialUrl;
+  final String initialText;
+  final bool canRemove;
+  final bool showTextField;
+
+  @override
+  State<_LinkDialog> createState() => _LinkDialogState();
+}
+
+class _LinkDialogState extends State<_LinkDialog> {
+  late final _url = TextEditingController(
+    text: widget.initialUrl.isNotEmpty
+        ? widget.initialUrl
+        // Selecting a URL and pressing Link should just link it.
+        : (widget.initialText.contains('.') && !widget.initialText.contains(' ')
+              ? widget.initialText
+              : ''),
+  );
+  late final _text = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final url = normalizeLinkUrl(_url.text);
+    if (url.isEmpty) return;
+    Navigator.of(context)
+        .pop(_LinkDialogResult(url: url, text: _text.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.canRemove ? 'Edit link' : 'Add link'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _url,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'URL',
+                hintText: 'https://example.com',
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (widget.showTextField) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _text,
+                decoration: const InputDecoration(
+                  labelText: 'Text to show (optional)',
+                ),
+                onSubmitted: (_) => _submit(),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.canRemove)
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context).pop(const _LinkDialogResult.remove()),
+            child: const Text('Remove link'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
     );
   }
 }

@@ -13,6 +13,7 @@ const _showTrackerSectionKey = 'show_tracker_section';
 const _lastMainSectionKey = 'last_main_section';
 const _taskAlertsEnabledKey = 'task_alerts_enabled';
 const _taskAlertDayStartKey = 'task_alert_day_start';
+const _notesSidebarCollapsedKey = 'notes_sidebar_collapsed';
 
 const defaultMainSectionName = 'tasks';
 const mainSectionNames = <String>{
@@ -26,6 +27,7 @@ const mainSectionNames = <String>{
 enum DateFormatStyle {
   dayMonthShort('Mon Jan 5'),
   medium('Jan 5, 2026'),
+  dmyMedium('5 Jan 2026'),
   dmy('5/1/2026'),
   mdy('1/5/2026'),
   iso('2026-01-05');
@@ -141,6 +143,27 @@ class LastMainSection extends _$LastMainSection {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_lastMainSectionKey, value);
   }
+}
+
+/// Whether the Notes list sidebar is hidden on wide (desktop) layouts, giving
+/// the editor the full width.
+@Riverpod(keepAlive: true)
+class NotesSidebarCollapsedNotifier extends _$NotesSidebarCollapsedNotifier {
+  @override
+  bool build() => false;
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    state = prefs.getBool(_notesSidebarCollapsedKey) ?? false;
+  }
+
+  Future<void> set(bool value) async {
+    state = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_notesSidebarCollapsedKey, value);
+  }
+
+  Future<void> toggle() => set(!state);
 }
 
 /// Hours offered for the all-day task alert time.

@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/note.dart';
 import '../providers/note_providers.dart';
+import '../providers/settings_providers.dart';
 import '../providers/supabase_provider.dart';
 import '../repositories/note_repository.dart';
+import '../utils/date_utils.dart';
 import 'rich_text_editor.dart';
 
 /// Plain-text preview for a note body. Supports both the new Quill Delta JSON
@@ -388,6 +390,7 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
                 ),
+                textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.next,
                 onSubmitted: (_) => _focusEditorFromTitle(),
               ),
@@ -408,6 +411,7 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
                     scrollController: _scrollController,
                     config: QuillEditorConfig(
                       placeholder: 'Start writing…',
+                      onLaunchUrl: launchEditorLink,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                       expands: true,
                       scrollable: true,
@@ -446,7 +450,7 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
                 ),
               ),
             ),
-            _NoteFormatToolbar(
+            RichTextFormatToolbar(
               controller: _quill,
               editorFocusNode: _editorFocusNode,
             ),
@@ -461,241 +465,9 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
   }
 }
 
-// ── Toolbar ──────────────────────────────────────────────────────────────────
-
-class _NoteFormatToolbar extends StatelessWidget {
-  const _NoteFormatToolbar({
-    required this.controller,
-    required this.editorFocusNode,
-  });
-
-  final QuillController controller;
-  final FocusNode editorFocusNode;
-
-  /// Run a format action and immediately hand focus back to the editor so the
-  /// caret stays visible and the user can keep typing. We re-request focus
-  /// synchronously AND after the current frame to win against any focus changes
-  /// Flutter dispatches during the button's tap pipeline (on mobile this also
-  /// keeps the soft keyboard up).
-  void _withFocus(VoidCallback action) {
-    action();
-    editorFocusNode.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (editorFocusNode.canRequestFocus) editorFocusNode.requestFocus();
-    });
-  }
-
-  void _toggleInline(Attribute attr) {
-    final style = controller.getSelectionStyle();
-    final isActive = style.attributes.containsKey(attr.key);
-    controller.formatSelection(isActive ? Attribute.clone(attr, null) : attr);
-  }
-
-  void _toggleBlock(Attribute attr) {
-    final style = controller.getSelectionStyle();
-    final current = style.attributes[attr.key];
-    if (current != null && current.value == attr.value) {
-      controller.formatSelection(Attribute.clone(attr, null));
-    } else {
-      controller.formatSelection(attr);
-    }
-  }
-
-  /// Checkbox shares the `list` attribute with bullet/numbered but has two "on"
-  /// values (checked + unchecked). Treat either as active so a single tap on a
-  /// checked line removes the list instead of just unchecking it.
-  void _toggleCheckbox() {
-    final current = controller
-        .getSelectionStyle()
-        .attributes[Attribute.list.key];
-    final isCheckbox =
-        current?.value == Attribute.unchecked.value ||
-        current?.value == Attribute.checked.value;
-    controller.formatSelection(
-      isCheckbox
-          ? Attribute.clone(Attribute.unchecked, null)
-          : Attribute.unchecked,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final border = BorderSide(
-      color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
-    );
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.scaffoldBackgroundColor,
-          border: Border(top: border),
-        ),
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-        child: ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) {
-            final style = controller.getSelectionStyle();
-            final attrs = style.attributes;
-            final isBold = attrs.containsKey(Attribute.bold.key);
-            final isItalic = attrs.containsKey(Attribute.italic.key);
-            final isUnderline = attrs.containsKey(Attribute.underline.key);
-            final isBullet =
-                attrs[Attribute.list.key]?.value == Attribute.ul.value;
-            final isNumbered =
-                attrs[Attribute.list.key]?.value == Attribute.ol.value;
-            final isCheckbox =
-                attrs[Attribute.list.key]?.value == Attribute.unchecked.value ||
-                attrs[Attribute.list.key]?.value == Attribute.checked.value;
-            final headerLevel = attrs[Attribute.header.key]?.value;
-            final isLarge = headerLevel == 1 || headerLevel == 2;
-
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _ToggleTextButton(
-                    label: 'B',
-                    tooltip: 'Bold',
-                    active: isBold,
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold),
-                    onPressed: () =>
-                        _withFocus(() => _toggleInline(Attribute.bold)),
-                  ),
-                  _ToggleTextButton(
-                    label: 'I',
-                    tooltip: 'Italic',
-                    active: isItalic,
-                    textStyle: const TextStyle(fontStyle: FontStyle.italic),
-                    onPressed: () =>
-                        _withFocus(() => _toggleInline(Attribute.italic)),
-                  ),
-                  _ToggleTextButton(
-                    label: 'U',
-                    tooltip: 'Underline',
-                    active: isUnderline,
-                    textStyle: const TextStyle(
-                      decoration: TextDecoration.underline,
-                    ),
-                    onPressed: () =>
-                        _withFocus(() => _toggleInline(Attribute.underline)),
-                  ),
-                  const SizedBox(width: 8),
-                  _ToggleTextButton(
-                    label: 'A−',
-                    tooltip: 'Normal text',
-                    active: !isLarge,
-                    onPressed: () => _withFocus(
-                      () => controller.formatSelection(Attribute.header),
-                    ),
-                  ),
-                  _ToggleTextButton(
-                    label: 'A+',
-                    tooltip: 'Large text',
-                    active: isLarge,
-                    onPressed: () => _withFocus(
-                      () => controller.formatSelection(Attribute.h2),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _ToggleIconButton(
-                    icon: Icons.format_list_bulleted,
-                    tooltip: 'Bullet list',
-                    active: isBullet,
-                    onPressed: () =>
-                        _withFocus(() => _toggleBlock(Attribute.ul)),
-                  ),
-                  _ToggleIconButton(
-                    icon: Icons.format_list_numbered,
-                    tooltip: 'Numbered list',
-                    active: isNumbered,
-                    onPressed: () =>
-                        _withFocus(() => _toggleBlock(Attribute.ol)),
-                  ),
-                  _ToggleIconButton(
-                    icon: Icons.check_box_outlined,
-                    tooltip: 'Checkbox',
-                    active: isCheckbox,
-                    onPressed: () => _withFocus(_toggleCheckbox),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _ToggleTextButton extends StatelessWidget {
-  const _ToggleTextButton({
-    required this.label,
-    required this.tooltip,
-    required this.active,
-    required this.onPressed,
-    this.textStyle,
-  });
-
-  final String label;
-  final String tooltip;
-  final bool active;
-  final VoidCallback onPressed;
-  final TextStyle? textStyle;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: TextButton(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(40, 36),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          backgroundColor: active ? cs.secondaryContainer : null,
-          foregroundColor: active ? cs.onSecondaryContainer : cs.onSurface,
-          visualDensity: VisualDensity.compact,
-        ),
-        onPressed: onPressed,
-        child: Text(label, style: textStyle),
-      ),
-    );
-  }
-}
-
-class _ToggleIconButton extends StatelessWidget {
-  const _ToggleIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.active,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final bool active;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return IconButton(
-      icon: Icon(icon),
-      iconSize: 20,
-      tooltip: tooltip,
-      style: IconButton.styleFrom(
-        backgroundColor: active ? cs.secondaryContainer : null,
-        foregroundColor: active ? cs.onSecondaryContainer : cs.onSurface,
-      ),
-      onPressed: onPressed,
-    );
-  }
-}
-
 // ── Sync footer ──────────────────────────────────────────────────────────────
 
-class _NoteSyncFooter extends StatelessWidget {
+class _NoteSyncFooter extends ConsumerWidget {
   const _NoteSyncFooter({
     required this.note,
     required this.hasUnsavedEditorChanges,
@@ -705,7 +477,9 @@ class _NoteSyncFooter extends StatelessWidget {
   final bool hasUnsavedEditorChanges;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
+    final timeStyle = ref.watch(timeFormatNotifierProvider);
     final theme = Theme.of(context);
     final color = theme.colorScheme.onSurface.withValues(alpha: 0.5);
     return SafeArea(
@@ -715,7 +489,7 @@ class _NoteSyncFooter extends StatelessWidget {
         child: Align(
           alignment: Alignment.centerLeft,
           child: Text(
-            _syncText(),
+            _syncText(dateStyle, timeStyle),
             style: theme.textTheme.bodySmall?.copyWith(color: color),
           ),
         ),
@@ -723,33 +497,13 @@ class _NoteSyncFooter extends StatelessWidget {
     );
   }
 
-  String _syncText() {
+  String _syncText(DateFormatStyle dateStyle, TimeFormatStyle timeStyle) {
     if (hasUnsavedEditorChanges) return 'Editing...';
     if (note.syncStatus == 'pending') return 'Pending sync';
     final lastSyncedAt = note.lastSyncedAt;
     if (lastSyncedAt == null) return 'Not synced yet';
-    return 'Synced ${_formatDateTime(lastSyncedAt.toLocal())}';
-  }
-
-  String _formatDateTime(DateTime dt) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final minute = dt.minute.toString().padLeft(2, '0');
-    final suffix = dt.hour >= 12 ? 'PM' : 'AM';
-    return '${months[dt.month - 1]} ${dt.day}, ${dt.year} '
-        '$hour12:$minute $suffix';
+    final local = lastSyncedAt.toLocal();
+    return 'Synced ${formatShortDateAs(local, dateStyle)} '
+        '${formatTimeAs(TimeOfDay.fromDateTime(local), timeStyle)}';
   }
 }

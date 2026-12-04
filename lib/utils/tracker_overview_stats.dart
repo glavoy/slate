@@ -2,12 +2,17 @@ import '../models/tracker_entry.dart';
 
 class TrackerOverviewStats {
   final DateTime? lastLoggedAt;
+
+  /// Sum of all entries on the (UTC) date of [lastLoggedAt], or null when
+  /// there are no entries. Matches the per-day bars on the chart.
+  final double? lastLoggedDayTotal;
   final double lastSevenDaysTotal;
   final double currentMonthTotal;
   final double thirtyDayAverage;
 
   const TrackerOverviewStats({
     required this.lastLoggedAt,
+    this.lastLoggedDayTotal,
     required this.lastSevenDaysTotal,
     required this.currentMonthTotal,
     required this.thirtyDayAverage,
@@ -50,8 +55,20 @@ TrackerOverviewStats buildTrackerOverviewStats({
     }
   }
 
+  double? lastLoggedDayTotal;
+  if (lastLoggedAt != null) {
+    final lastDate = _dateOnly(lastLoggedAt);
+    lastLoggedDayTotal = 0;
+    for (final entry in entries) {
+      if (_dateOnly(entry.recordedAt) == lastDate) {
+        lastLoggedDayTotal = lastLoggedDayTotal! + entry.value;
+      }
+    }
+  }
+
   return TrackerOverviewStats(
     lastLoggedAt: lastLoggedAt,
+    lastLoggedDayTotal: lastLoggedDayTotal,
     lastSevenDaysTotal: lastSevenDaysTotal,
     currentMonthTotal: currentMonthTotal,
     thirtyDayAverage: thirtyDayTotal / 30,

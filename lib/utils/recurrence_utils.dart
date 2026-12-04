@@ -1,5 +1,6 @@
 import '../models/recurrence.dart';
 import '../models/task.dart';
+import '../providers/settings_providers.dart';
 import 'date_utils.dart';
 
 /// First occurrence date for a new or edited series: a monthly-by-weekday
@@ -56,14 +57,17 @@ String describeRepeat(RecurrenceSettings settings) {
 
 /// Chip label for a task: the repeat plus its end, e.g. "Weekly · until
 /// Mar 4" or "Daily · 3 of 10".
-String describeRecurrence(Task task) {
+String describeRecurrence(
+  Task task, [
+  DateFormatStyle style = DateFormatStyle.dayMonthShort,
+]) {
   final settings = task.recurrenceSettings;
   final base = describeRepeat(settings);
   if (settings.count != null) {
     return '$base · ${task.occurrenceIndex} of ${settings.count}';
   }
   if (settings.until != null) {
-    return '$base · until ${formatShortDate(settings.until!)}';
+    return '$base · until ${formatShortDateAs(settings.until!, style)}';
   }
   return base;
 }

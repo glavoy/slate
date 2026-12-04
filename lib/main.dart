@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'app.dart';
 import 'env/env.dart';
 import 'local/local_database.dart';
@@ -28,6 +29,7 @@ void main() async {
     container.read(lastMainSectionNotifierProvider.notifier).init(),
     container.read(taskAlertsEnabledNotifierProvider.notifier).init(),
     container.read(taskAlertDayStartNotifierProvider.notifier).init(),
+    container.read(notesSidebarCollapsedProvider.notifier).init(),
   ]);
 
   runApp(

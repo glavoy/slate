@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,7 +125,7 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
 
   String _formatRecorded(DateTime dt, DateFormatStyle dateStyle) {
     final recordedDate = DateTime(dt.year, dt.month, dt.day);
-    return du.formatDateAs(recordedDate, DateFormatStyle.medium);
+    return du.formatDateAs(recordedDate, dateStyle);
   }
 
   Future<void> _showEntryDialog(
@@ -753,9 +754,14 @@ class _TrackerChartPanel extends StatelessWidget {
                         height: 260,
                         child: LayoutBuilder(
                           builder: (context, constraints) {
+                            // Per-point slot plus the 48px left axis and
+                            // right padding, so bars keep their full slot.
                             final minimumChartWidth =
                                 points.length *
-                                (chartType == TrackerChartType.bar ? 30 : 36);
+                                    (chartType == TrackerChartType.bar
+                                        ? 30
+                                        : 36) +
+                                56;
                             final chartWidth =
                                 minimumChartWidth > constraints.maxWidth
                                 ? minimumChartWidth.toDouble()
@@ -763,8 +769,14 @@ class _TrackerChartPanel extends StatelessWidget {
 
                             return Stack(
                               children: [
-                                SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
+                                _HorizontalChartScroller(
+                                  resetKey: Object.hash(
+                                    chartType,
+                                    period,
+                                    startDate,
+                                    endDate,
+                                    points.length,
+                                  ),
                                   child: SizedBox(
                                     width: chartWidth,
                                     child: Padding(
@@ -1134,7 +1146,7 @@ class _ChartDateButton extends StatelessWidget {
   }
 }
 
-class _TrackerLineChart extends StatelessWidget {
+class _TrackerLineChart extends ConsumerWidget {
   final List<TrackerChartPoint> points;
   final TrackerChartPeriod period;
   final String? unit;
@@ -1160,7 +1172,8 @@ class _TrackerLineChart extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
     final maxY = _chartMaxY(points);
     final yInterval = _niceInterval(maxY);
     final spots = [
@@ -1193,7 +1206,7 @@ class _TrackerLineChart extends StatelessWidget {
           labelColor: labelColor,
           maxY: maxY,
           yInterval: yInterval,
-          formatDate: formatDate,
+          dateStyle: dateStyle,
         ),
         lineTouchData: LineTouchData(
           touchTooltipData: LineTouchTooltipData(
@@ -1228,7 +1241,7 @@ class _TrackerLineChart extends StatelessWidget {
   }
 }
 
-class _TrackerBarChart extends StatelessWidget {
+class _TrackerBarChart extends ConsumerWidget {
   final List<TrackerChartPoint> points;
   final TrackerChartPeriod period;
   final Color color;
@@ -1248,7 +1261,8 @@ class _TrackerBarChart extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
     final maxY = _chartMaxY(points);
     final yInterval = _niceInterval(maxY);
     final barWidth = _barWidth(points.length);
@@ -1278,7 +1292,7 @@ class _TrackerBarChart extends StatelessWidget {
           labelColor: labelColor,
           maxY: maxY,
           yInterval: yInterval,
-          formatDate: formatDate,
+          dateStyle: dateStyle,
           topLabelGetter: (index) => showTopLabels && points[index].value > 0
               ? formatValue(points[index].value)
               : '',
@@ -1336,7 +1350,7 @@ FlTitlesData _titlesData({
   required Color labelColor,
   required double maxY,
   required double yInterval,
-  required String Function(DateTime date) formatDate,
+  required DateFormatStyle dateStyle,
   String Function(int index)? topLabelGetter,
 }) {
   final labelStyle = TextStyle(
@@ -1398,36 +1412,67 @@ FlTitlesData _titlesData({
     bottomTitles: AxisTitles(
       sideTitles: SideTitles(
         showTitles: true,
-        // Space is measured from the axis to the top of the label's layout
-        // box (text height ~14px).  At –45° a label like "02 APR 2026"
-        // (~65px wide) extends ~23px upward past its layout top, so we need
-        // space ≥ 23px to keep it from overlapping the chart area.
-        reservedSize: 80,
+        reservedSize: _bottomLabelReservedSize,
         interval: 1,
         getTitlesWidget: (value, meta) {
           final index = value.round();
           if (index < 0 || index >= points.length || value != index) {
             return const SizedBox.shrink();
           }
-          return SideTitleWidget(
-            meta: meta,
-            angle: -math.pi / 4,
-            space: 24,
-            fitInside: SideTitleFitInsideData.fromTitleMeta(
-              meta,
-              enabled: false,
-            ),
-            child: Text(
-              _shortPointLabel(points[index], period, formatDate),
-              style: labelStyle,
-              maxLines: 1,
-              overflow: TextOverflow.visible,
-            ),
+          return _RotatedAxisLabel(
+            text: _shortPointLabel(points[index], period, dateStyle),
+            style: labelStyle,
           );
         },
       ),
     ),
   );
+}
+
+const double _bottomLabelReservedSize = 64;
+
+/// A bottom-axis label rotated -45° whose *end* sits directly under its
+/// bar/point.
+///
+/// fl_chart centres each title widget on its x position. fl_chart's own
+/// `SideTitleWidget(angle:)` rotates the whole title box (margin included)
+/// about its centre, so long labels straddle their bar and look shifted.
+/// Here the widget is zero-width (so its centre *is* the tick), and the text
+/// hangs to the left of it, pivoting about its top-right corner.
+class _RotatedAxisLabel extends StatelessWidget {
+  const _RotatedAxisLabel({required this.text, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 0,
+      height: _bottomLabelReservedSize,
+      child: OverflowBox(
+        alignment: Alignment.topRight,
+        minWidth: 0,
+        maxWidth: 160,
+        minHeight: 0,
+        maxHeight: _bottomLabelReservedSize,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, right: 2),
+          child: Transform.rotate(
+            angle: -math.pi / 4,
+            alignment: Alignment.topRight,
+            child: Text(
+              text,
+              style: style,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.visible,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 double _chartMaxY(List<TrackerChartPoint> points) {
@@ -1479,37 +1524,37 @@ String _pointLabel(
 String _shortPointLabel(
   TrackerChartPoint point,
   TrackerChartPeriod period,
-  String Function(DateTime date) formatDate,
+  DateFormatStyle dateStyle,
 ) {
   final d = point.start;
   switch (period) {
     case TrackerChartPeriod.daily:
     case TrackerChartPeriod.weekly:
-      return '${d.day.toString().padLeft(2, '0')} ${_monthAbbr(d.month)} ${d.year}';
+      return du.formatShortDateAs(d, dateStyle);
     case TrackerChartPeriod.monthly:
-      return '${_monthAbbr(d.month)} ${d.year}';
+      if (dateStyle == DateFormatStyle.iso) {
+        return '${d.year}-${d.month.toString().padLeft(2, '0')}';
+      }
+      return '${_monthAbbrs[d.month - 1]} ${d.year}';
     case TrackerChartPeriod.yearly:
       return d.year.toString();
   }
 }
 
 const _monthAbbrs = [
-  '',
-  'JAN',
-  'FEB',
-  'MAR',
-  'APR',
-  'MAY',
-  'JUN',
-  'JUL',
-  'AUG',
-  'SEP',
-  'OCT',
-  'NOV',
-  'DEC',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
-
-String _monthAbbr(int month) => _monthAbbrs[month.clamp(1, 12)];
 
 DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 
@@ -1522,3 +1567,80 @@ DateTime _weekEnd(DateTime date) =>
 DateTime _monthEnd(DateTime date) => DateTime(date.year, date.month + 1, 0);
 
 enum _EntryAction { edit, delete }
+
+/// Horizontal scroll area for the tracker chart. Opens scrolled to the
+/// newest data (right end), shows a scrollbar on desktop, and accepts mouse
+/// drag as well as touch/trackpad, so the latest days are reachable on macOS.
+class _HorizontalChartScroller extends StatefulWidget {
+  const _HorizontalChartScroller({required this.resetKey, required this.child});
+
+  /// When this changes (range, period, chart type), jump back to the end.
+  final Object resetKey;
+  final Widget child;
+
+  @override
+  State<_HorizontalChartScroller> createState() =>
+      _HorizontalChartScrollerState();
+}
+
+class _HorizontalChartScrollerState extends State<_HorizontalChartScroller> {
+  final _controller = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _jumpToEndAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HorizontalChartScroller oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetKey != widget.resetKey) _jumpToEndAfterLayout();
+  }
+
+  void _jumpToEndAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      _controller.jumpTo(_controller.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    final isDesktop =
+        platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.windows ||
+        platform == TargetPlatform.linux;
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+        },
+        scrollbars: false,
+      ),
+      child: Scrollbar(
+        controller: _controller,
+        thumbVisibility: isDesktop,
+        child: Padding(
+          // Room for the scrollbar under the axis labels.
+          padding: EdgeInsets.only(bottom: isDesktop ? 10 : 0),
+          child: SingleChildScrollView(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}

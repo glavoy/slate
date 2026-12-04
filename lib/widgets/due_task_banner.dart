@@ -134,6 +134,7 @@ class _DueTaskRow extends ConsumerWidget {
     final onContainer = colorScheme.onErrorContainer;
     final dayStart = ref.watch(taskAlertDayStartNotifierProvider);
     final timeFormat = ref.watch(timeFormatNotifierProvider);
+    final dateFormat = ref.watch(dateFormatNotifierProvider);
     final dueAt = resolveDueAt(task.dueDate, task.dueTime, dayStart);
 
     return SizedBox(
@@ -161,7 +162,7 @@ class _DueTaskRow extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    _subtitle(dueAt, timeFormat),
+                    _subtitle(dueAt, timeFormat, dateFormat),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -208,7 +209,11 @@ class _DueTaskRow extends ConsumerWidget {
     );
   }
 
-  String _subtitle(DateTime dueAt, TimeFormatStyle timeFormat) {
+  String _subtitle(
+    DateTime dueAt,
+    TimeFormatStyle timeFormat,
+    DateFormatStyle dateFormat,
+  ) {
     final time = formatTimeAs(TimeOfDay.fromDateTime(dueAt), timeFormat);
     final elapsed = DateTime.now().difference(dueAt);
 
@@ -217,6 +222,6 @@ class _DueTaskRow extends ConsumerWidget {
       return 'Overdue by ${elapsed.inMinutes}m · $time';
     }
     if (elapsed.inHours < 24) return 'Overdue by ${elapsed.inHours}h · $time';
-    return 'Overdue · ${formatDate(dueAt)} $time';
+    return 'Overdue · ${formatShortDateAs(dueAt, dateFormat)} $time';
   }
 }

@@ -145,15 +145,17 @@ class _MetricCard extends ConsumerWidget {
   String _formatLastLogged(DateTime? date, DateFormatStyle dateStyle) {
     if (date == null) return '-';
 
-    final local = date.toLocal();
+    // Entries are dated by their UTC date (date-only entries are stored at
+    // UTC midnight), matching the overview stats and the entry list.
+    final utc = date.toUtc();
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final loggedDate = DateTime(local.year, local.month, local.day);
+    final loggedDate = DateTime(utc.year, utc.month, utc.day);
     final daysAgo = today.difference(loggedDate).inDays;
 
     if (daysAgo == 0) return 'Today';
     if (daysAgo == 1) return 'Yesterday';
-    return du.formatDateAs(local, dateStyle);
+    return du.formatDateAs(loggedDate, dateStyle);
   }
 
   Future<void> _editMetric(BuildContext context, WidgetRef ref) async {
@@ -300,6 +302,13 @@ class _MetricCardContent extends StatelessWidget {
     required this.colorScheme,
   });
 
+  String _lastLoggedText(TrackerOverviewStats values) {
+    final date = formatLastLogged(values.lastLoggedAt, dateStyle);
+    final total = values.lastLoggedDayTotal;
+    if (values.lastLoggedAt == null || total == null) return date;
+    return '$date (${formatStatValue(total)})';
+  }
+
   @override
   Widget build(BuildContext context) {
     final values = stats;
@@ -318,9 +327,7 @@ class _MetricCardContent extends StatelessWidget {
           children: [
             _TrackerStatBlock(
               label: 'Last logged',
-              value: values == null
-                  ? '...'
-                  : formatLastLogged(values.lastLoggedAt, dateStyle),
+              value: values == null ? '...' : _lastLoggedText(values),
               theme: theme,
               colorScheme: colorScheme,
             ),

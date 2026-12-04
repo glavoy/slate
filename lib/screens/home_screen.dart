@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+
 import '../providers/settings_providers.dart';
+import '../models/task.dart';
 import '../providers/task_providers.dart';
+import '../utils/search_utils.dart';
 import '../widgets/add_edit_task_sheet.dart';
 import '../widgets/calendar_view.dart';
 import '../widgets/completed_task_card.dart';
@@ -23,6 +27,129 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _upcomingExpanded = true;
   bool _completedExpanded = false;
   DateTime _selectedCalendarDay = DateTime.now();
+  bool _searching = false;
+  String _searchQuery = '';
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    setState(() => _searching = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    setState(() {
+      _searching = false;
+      _searchQuery = '';
+    });
+  }
+
+  PreferredSizeWidget _buildSearchBar(ColorScheme colorScheme) {
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(52),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+          },
+          child: TextField(
+            controller: _searchController,
+            focusNode: _searchFocus,
+            onChanged: (v) => setState(() => _searchQuery = v),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search tasks…',
+              prefixIcon: const Icon(Icons.search, size: 18),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.close, size: 18),
+                tooltip: 'Close search',
+                onPressed: _closeSearch,
+              ),
+              isDense: true,
+              filled: true,
+              fillColor: colorScheme.surfaceContainerHigh,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                vertical: 8,
+                horizontal: 12,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchResults(ThemeData theme, ColorScheme colorScheme) {
+    final query = _searchQuery.trim();
+    bool matches(Task t) => matchesQuery(query, [t.title, t.notes]);
+    final overdue = ref.watch(overdueTasksProvider).where(matches).toList();
+    final upcoming = ref.watch(upcomingTasksProvider).where(matches).toList();
+    final completed =
+        ref.watch(completedTaskSearchProvider(query)).value ?? const <Task>[];
+
+    if (overdue.isEmpty && upcoming.isEmpty && completed.isEmpty) {
+      return Center(
+        child: Text(
+          'No matching tasks',
+          style: TextStyle(
+            color: colorScheme.onSurface.withValues(alpha: 0.5),
+            fontSize: 14,
+          ),
+        ),
+      );
+    }
+
+    Widget header(String title, [Color? color]) => SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+        child: Text(
+          title,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: color ?? colorScheme.onSurface.withValues(alpha: 0.6),
+            letterSpacing: 0.8,
+          ),
+        ),
+      ),
+    );
+
+    return SlidableAutoCloseBehavior(
+      child: CustomScrollView(
+        slivers: [
+          if (overdue.isNotEmpty) ...[
+            header('OVERDUE', Colors.red.shade400),
+            TaskSection(tasks: overdue, isOverdueSection: true),
+          ],
+          if (upcoming.isNotEmpty) ...[
+            header('UPCOMING'),
+            TaskSection(tasks: upcoming),
+          ],
+          if (completed.isNotEmpty) ...[
+            header('COMPLETED'),
+            SliverList.builder(
+              itemCount: completed.length,
+              itemBuilder: (_, i) => CompletedTaskCard(task: completed[i]),
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+        ],
+      ),
+    );
+  }
 
   void _openAdd(BuildContext context) {
     showModalBottomSheet(
@@ -203,7 +330,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final body = _view == _TasksView.list
+    final body = _searching && _searchQuery.trim().isNotEmpty
+        ? _buildSearchResults(theme, colorScheme)
+        : _view == _TasksView.list
         ? _buildListView(theme, colorScheme)
         : SingleChildScrollView(
             child: Column(
@@ -218,41 +347,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           );
 
-    return Scaffold(
-      appBar: AppBar(
-        centerTitle: false,
-        title: const Text(
-          'Tasks',
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: SegmentedButton<_TasksView>(
-              segments: const [
-                ButtonSegment(
-                  value: _TasksView.list,
-                  label: Text('List'),
-                  icon: Icon(Icons.view_list_outlined, size: 16),
-                ),
-                ButtonSegment(
-                  value: _TasksView.calendar,
-                  label: Text('Calendar'),
-                  icon: Icon(Icons.calendar_month_outlined, size: 16),
-                ),
-              ],
-              selected: {_view},
-              onSelectionChanged: (s) => setState(() => _view = s.first),
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            ),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _openSearch,
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          centerTitle: false,
+          title: const Text(
+            'Tasks',
+            style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
           ),
-        ],
-      ),
-      body: body,
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'fab_tasks',
-        onPressed: () => _openAdd(context),
-        child: const Icon(Icons.add),
+          bottom: _searching ? _buildSearchBar(colorScheme) : null,
+          actions: [
+            IconButton(
+              icon: Icon(_searching ? Icons.search_off : Icons.search),
+              tooltip: _searching ? 'Close search' : 'Search tasks',
+              onPressed: _searching ? _closeSearch : _openSearch,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: SegmentedButton<_TasksView>(
+                segments: const [
+                  ButtonSegment(
+                    value: _TasksView.list,
+                    label: Text('List'),
+                    icon: Icon(Icons.view_list_outlined, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: _TasksView.calendar,
+                    label: Text('Calendar'),
+                    icon: Icon(Icons.calendar_month_outlined, size: 16),
+                  ),
+                ],
+                selected: {_view},
+                onSelectionChanged: (s) => setState(() => _view = s.first),
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              ),
+            ),
+          ],
+        ),
+        body: body,
+        floatingActionButton: FloatingActionButton(
+          heroTag: 'fab_tasks',
+          onPressed: () => _openAdd(context),
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }

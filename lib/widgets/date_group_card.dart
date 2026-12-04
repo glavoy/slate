@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../models/task.dart';
+import '../providers/settings_providers.dart';
 import '../utils/date_utils.dart' as du;
 import 'task_card.dart';
 
-class DateGroupCard extends StatelessWidget {
+class DateGroupCard extends ConsumerWidget {
   final DateTime date;
   final List<Task> tasks;
   final bool isOverdueGroup;
@@ -16,7 +19,8 @@ class DateGroupCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -46,7 +50,7 @@ class DateGroupCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
               child: Text(
-                du.formatDateGroupHeader(date),
+                du.formatDateGroupHeaderAs(date, dateStyle),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: headerColor,
                   fontWeight: FontWeight.w500,

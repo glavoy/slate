@@ -26,12 +26,14 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 - **Calendar view** (toggle in-page) shows a weekly or monthly grid; pick a day to see and manage that day's tasks.
 - **Recurring tasks** — daily, every weekday, weekly, every 2 weeks, monthly, yearly, or a custom monthly-by-weekday rule (e.g. the 2nd & 4th Tuesday, the last Friday). A series can repeat forever, until a date, or for a set number of occurrences. Completing one occurrence schedules the next; future occurrences are projected on the calendar.
 - New tasks default their due time to the next full hour.
+- **Search** (search icon or ⌘/Ctrl+F) across open and completed tasks by title and notes.
 - Right-click (desktop) opens an edit/delete menu; tap (mobile) opens the task, swipe to delete. Edit or delete a single occurrence or all remaining in a series.
 - **In-app due task alerts** — a banner appears when a task comes due; snooze or dismiss it. All-day tasks (no due time) alert at a configurable hour. There are no OS-level push notifications.
 
 ### Notes
-- Rich-text title + body editor (bold, italics, lists, etc.).
-- Sorted by most recently edited, with search across title and body.
+- Rich-text title + body editor (bold, italics, lists, links, etc.). Typed URLs become links automatically; ⌘/Ctrl+click (desktop) or long-press (mobile) opens one in the browser.
+- Compact title-only list, sorted by most recently edited, with search across title and body.
+- On desktop the notes list can be hidden (sidebar button or ⌘/Ctrl+\\) for a wider editor.
 - Debounced auto-save while you type.
 - Soft-delete with a Trash view to restore or permanently delete.
 
@@ -39,13 +41,14 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 - A single running rich-text checklist, separate from Tasks — a scratchpad-style list for quick items rather than dated tasks.
 
 ### Tracker
-- Define custom metrics (name + optional unit), log values, and view a sparkline and stats for recent history.
+- Define custom metrics (name + optional unit), log values, and view stats (including the last logged day and amount) and a scrollable bar/line chart of recent history.
 - Can be hidden from the navigation in Settings if unused.
 
 ### Settings
 - Light / dark mode.
-- Configurable date format (e.g. `Mon Jan 5`, `Jan 5, 2026`, `5/1/2026`, `1/5/2026`, `2026-01-05`) and time format (12-hour / 24-hour).
+- Configurable date format (e.g. `Mon Jan 5`, `Jan 5, 2026`, `5 Jan 2026`, `5/1/2026`, `1/5/2026`, `2026-01-05`), applied throughout the app and time format (12-hour / 24-hour).
 - Show/hide completed tasks and the Tracker section; enable/disable due task alerts and set the all-day alert time.
+- **Export all data** — saves a `.zip` (save dialog on macOS, share sheet elsewhere) holding a full JSON backup (`slate-backup.json`), `tasks.csv`, `todo.csv` and one `tracker/<metric>.csv` per metric for Excel/Numbers, and every note as Markdown under `notes/` (trashed notes in `notes/Trash/`). It is built from the local database, so it works offline.
 - Account info and sign-out.
 
 ### Across the app

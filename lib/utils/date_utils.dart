@@ -182,6 +182,9 @@ String formatDateAs(DateTime date, DateFormatStyle style) {
     case DateFormatStyle.medium:
       final month = _monthAbbr[date.month - 1];
       return '$month ${date.day}, ${date.year}';
+    case DateFormatStyle.dmyMedium:
+      final month = _monthAbbr[date.month - 1];
+      return '${date.day} $month ${date.year}';
     case DateFormatStyle.dmy:
       return '${date.day}/${date.month}/${date.year}';
     case DateFormatStyle.mdy:
@@ -189,6 +192,65 @@ String formatDateAs(DateTime date, DateFormatStyle style) {
     case DateFormatStyle.iso:
       return '${date.year}-${_twoDigit(date.month)}-${_twoDigit(date.day)}';
   }
+}
+
+/// Compact date in the user's chosen [style], without the year when [date]
+/// falls in the current year (or always, with [omitYear]): "Jan 5" /
+/// "5 Jan" / "5/1" / "1/5" / "01-05". Used where space is tight (chart
+/// axes, list rows, recurrence summaries).
+String formatShortDateAs(
+  DateTime date,
+  DateFormatStyle style, {
+  bool omitYear = false,
+  DateTime? now,
+}) {
+  final sameYear = omitYear || date.year == (now ?? DateTime.now()).year;
+  final month = _monthAbbr[date.month - 1];
+  switch (style) {
+    case DateFormatStyle.dayMonthShort:
+    case DateFormatStyle.medium:
+      return sameYear
+          ? '$month ${date.day}'
+          : '$month ${date.day}, ${date.year}';
+    case DateFormatStyle.dmyMedium:
+      return sameYear
+          ? '${date.day} $month'
+          : '${date.day} $month ${date.year}';
+    case DateFormatStyle.dmy:
+      return sameYear
+          ? '${date.day}/${date.month}'
+          : '${date.day}/${date.month}/${date.year}';
+    case DateFormatStyle.mdy:
+      return sameYear
+          ? '${date.month}/${date.day}'
+          : '${date.month}/${date.day}/${date.year}';
+    case DateFormatStyle.iso:
+      return sameYear
+          ? '${_twoDigit(date.month)}-${_twoDigit(date.day)}'
+          : '${date.year}-${_twoDigit(date.month)}-${_twoDigit(date.day)}';
+  }
+}
+
+/// Section header for a day: "Today" / "Tomorrow" / "Yesterday", otherwise
+/// the full weekday plus the date in the user's chosen [style].
+String formatDateGroupHeaderAs(
+  DateTime date,
+  DateFormatStyle style, {
+  DateTime? now,
+}) {
+  final n = now ?? DateTime.now();
+  final today = DateTime(n.year, n.month, n.day);
+  final target = DateTime(date.year, date.month, date.day);
+  final diff = target.difference(today).inDays;
+  if (diff == 0) return 'Today';
+  if (diff == 1) return 'Tomorrow';
+  if (diff == -1) return 'Yesterday';
+
+  final dayName = _dayFull[date.weekday - 1];
+  final dateText = style == DateFormatStyle.dayMonthShort
+      ? formatDateAs(date, DateFormatStyle.medium)
+      : formatDateAs(date, style);
+  return '$dayName, $dateText';
 }
 
 String formatDateGroupHeader(DateTime date) {

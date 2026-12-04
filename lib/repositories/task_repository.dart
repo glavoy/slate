@@ -10,6 +10,7 @@ import '../models/task.dart';
 import '../sync/sync_service.dart';
 import '../utils/date_utils.dart';
 import '../utils/recurrence_utils.dart';
+import '../utils/search_utils.dart';
 
 class TaskRepository {
   TaskRepository(this._client);
@@ -48,6 +49,36 @@ class TaskRepository {
       WHERE $where
       ORDER BY completed_at DESC
       LIMIT 100
+      ''', params);
+    return rows.map(_taskFromRow).toList();
+  }
+
+  /// Completed tasks whose title or notes contain every term of [query],
+  /// newest first. Searches all completed tasks, not just the recent page
+  /// that [fetchCompleted] returns.
+  Future<List<Task>> searchCompleted(String query, {int limit = 100}) async {
+    final terms = searchTerms(query);
+    if (terms.isEmpty) return const [];
+    final userId = _client.auth.currentUser!.id;
+    final params = <Object?>[userId];
+    final clauses = <String>[];
+    for (final term in terms) {
+      final pattern = '%${escapeLike(term)}%';
+      clauses.add(
+        "(LOWER(title) LIKE ? ESCAPE '\\' "
+        "OR LOWER(COALESCE(notes, '')) LIKE ? ESCAPE '\\')",
+      );
+      params
+        ..add(pattern)
+        ..add(pattern);
+    }
+    params.add(limit);
+    final rows = _local.select('''
+      SELECT * FROM tasks
+      WHERE user_id = ? AND is_done = 1 AND pending_delete = 0
+        AND ${clauses.join(' AND ')}
+      ORDER BY completed_at DESC
+      LIMIT ?
       ''', params);
     return rows.map(_taskFromRow).toList();
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
+
 import '../models/calendar_entry.dart';
 import '../models/recurrence.dart';
 import '../utils/recurrence_utils.dart';
@@ -43,6 +44,7 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
   @override
   Widget build(BuildContext context) {
     final occurrences = ref.watch(calendarOccurrencesProvider);
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
     final selectedEntries = _entriesForDay(occurrences, _selectedDay);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -195,7 +197,7 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
                         child: Text(
-                          du.formatDateGroupHeader(_selectedDay),
+                          du.formatDateGroupHeaderAs(_selectedDay, dateStyle),
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: headerColor,
                             fontWeight: FontWeight.w500,
@@ -249,6 +251,7 @@ class _ProjectedTaskTileState extends ConsumerState<_ProjectedTaskTile> {
     final hasNotes = task.notes != null && task.notes!.isNotEmpty;
     final dim = colorScheme.onSurface.withValues(alpha: 0.5);
     final timeStyle = ref.watch(timeFormatNotifierProvider);
+    final dateStyle = ref.watch(dateFormatNotifierProvider);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -293,7 +296,7 @@ class _ProjectedTaskTileState extends ConsumerState<_ProjectedTaskTile> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
-                    describeRecurrence(task),
+                    describeRecurrence(task, dateStyle),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colorScheme.onPrimaryContainer.withValues(
                         alpha: 0.8,

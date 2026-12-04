@@ -156,6 +156,7 @@ class _SimpleListSectionState extends ConsumerState<SimpleListSection> {
                     scrollController: _scrollController,
                     config: QuillEditorConfig(
                       placeholder: 'Start writing…',
+                      onLaunchUrl: launchEditorLink,
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                       expands: true,
                       scrollable: true,

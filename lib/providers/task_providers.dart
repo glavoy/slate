@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+
 import '../models/task.dart';
 import '../models/recurrence.dart';
 import '../repositories/task_repository.dart';
@@ -121,9 +123,8 @@ class CompletedTaskList extends _$CompletedTaskList {
     ref.onDispose(syncSubscription.cancel);
 
     final showAll = ref.watch(showAllCompletedProvider);
-    return TaskRepository(
-      ref.watch(supabaseClientProvider),
-    ).fetchCompleted(showAll: showAll);
+    return TaskRepository(ref.watch(supabaseClientProvider))
+        .fetchCompleted(showAll: showAll);
   }
 
   Future<void> undoComplete(Task task) async {
@@ -136,6 +137,20 @@ class CompletedTaskList extends _$CompletedTaskList {
     await TaskRepository(ref.read(supabaseClientProvider)).deleteTask(taskId);
     ref.invalidateSelf();
   }
+}
+
+/// Completed tasks matching a search query (all of them, not just the
+/// recent page shown in the COMPLETED panel).
+@riverpod
+// ignore: deprecated_member_use_from_same_package
+Future<List<Task>> completedTaskSearch(Ref ref, String query) async {
+  final syncSubscription = SyncService.instance.changes.listen((_) {
+    ref.invalidateSelf();
+  });
+  ref.onDispose(syncSubscription.cancel);
+  ref.watch(completedTaskListProvider);
+  return TaskRepository(ref.watch(supabaseClientProvider))
+      .searchCompleted(query);
 }
 
 @riverpod
