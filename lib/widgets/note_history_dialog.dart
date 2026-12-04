@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/note_format.dart';
 import '../models/note_version.dart';
 import '../providers/note_history_providers.dart';
 import '../providers/settings_providers.dart';
@@ -15,6 +17,7 @@ Future<NoteVersion?> showNoteHistoryDialog(
   required String noteId,
   required String currentTitle,
   required String currentContent,
+  NoteFormat currentFormat = NoteFormat.rich,
 }) {
   return showDialog<NoteVersion>(
     context: context,
@@ -22,6 +25,7 @@ Future<NoteVersion?> showNoteHistoryDialog(
       noteId: noteId,
       currentTitle: currentTitle,
       currentContent: currentContent,
+      currentFormat: currentFormat,
     ),
   );
 }
@@ -34,11 +38,13 @@ class NoteHistoryDialog extends ConsumerStatefulWidget {
     required this.noteId,
     required this.currentTitle,
     required this.currentContent,
+    this.currentFormat = NoteFormat.rich,
   });
 
   final String noteId;
   final String currentTitle;
   final String currentContent;
+  final NoteFormat currentFormat;
 
   @override
   ConsumerState<NoteHistoryDialog> createState() => _NoteHistoryDialogState();
@@ -48,6 +54,7 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
   QuillController? _preview;
   final _previewFocus = FocusNode();
   final _previewScroll = ScrollController();
+  final _markdownScroll = ScrollController();
 
   /// Index into versions + [current]; null until versions load.
   int? _selected;
@@ -60,6 +67,7 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
     _preview?.dispose();
     _previewFocus.dispose();
     _previewScroll.dispose();
+    _markdownScroll.dispose();
     super.dispose();
   }
 
@@ -93,7 +101,8 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
       final currentAlreadySaved =
           latest != null &&
           latest.title == widget.currentTitle &&
-          latest.content == widget.currentContent;
+          latest.content == widget.currentContent &&
+          latest.format == widget.currentFormat;
       if (!currentAlreadySaved) {
         await ref
             .read(noteHistoryRepositoryProvider)
@@ -101,6 +110,7 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
               noteId: widget.noteId,
               title: widget.currentTitle,
               content: widget.currentContent,
+              format: widget.currentFormat,
             );
       }
       if (mounted) Navigator.of(context).pop(version);
@@ -165,13 +175,22 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
     final selected = (_selected ?? versions.length - 1).clamp(0, currentIndex);
     final version = selected == currentIndex ? null : versions[selected];
     final title = version?.title ?? widget.currentTitle;
-    final preview = _previewFor(version?.content ?? widget.currentContent);
+    final content = version?.content ?? widget.currentContent;
+    final format = version?.format ?? widget.currentFormat;
+    final isMarkdown = format == NoteFormat.markdown;
+    final preview = isMarkdown ? null : _previewFor(content);
 
     String label() {
-      if (version == null) return 'Current version';
+      final formatLabel = isMarkdown ? ' · Markdown' : '';
+      if (version == null) return 'Current version$formatLabel';
       final at = version.editedAt.toLocal();
+      final before = version.kind == 'conversion'
+          ? ' (before converting to '
+                '${isMarkdown ? 'rich text' : 'Markdown'})'
+          : '';
       return 'Version: ${formatDateAs(at, dateStyle)} at '
-          '${formatTimeAs(TimeOfDay.fromDateTime(at), timeStyle)}';
+          '${formatTimeAs(TimeOfDay.fromDateTime(at), timeStyle)}'
+          '$before$formatLabel';
     }
 
     void select(int i) => setState(() => _selected = i.clamp(0, currentIndex));
@@ -246,22 +265,34 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
                   ),
                 ),
                 Flexible(
-                  child: QuillPointerFocus(
-                    controller: preview,
-                    focusNode: _previewFocus,
-                    child: QuillEditor(
-                      key: ObjectKey(preview),
-                      controller: preview,
-                      focusNode: _previewFocus,
-                      scrollController: _previewScroll,
-                      config: QuillEditorConfig(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                        scrollable: true,
-                        showCursor: false,
-                        onLaunchUrl: launchEditorLink,
-                      ),
-                    ),
-                  ),
+                  child: preview == null
+                      ? Markdown(
+                          key: ValueKey(content),
+                          data: content,
+                          shrinkWrap: true,
+                          controller: _markdownScroll,
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                          styleSheet: MarkdownStyleSheet.fromTheme(theme),
+                          onTapLink: (_, href, _) {
+                            if (href != null) launchEditorLink(href);
+                          },
+                        )
+                      : QuillPointerFocus(
+                          controller: preview,
+                          focusNode: _previewFocus,
+                          child: QuillEditor(
+                            key: ObjectKey(preview),
+                            controller: preview,
+                            focusNode: _previewFocus,
+                            scrollController: _previewScroll,
+                            config: QuillEditorConfig(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                              scrollable: true,
+                              showCursor: false,
+                              onLaunchUrl: launchEditorLink,
+                            ),
+                          ),
+                        ),
                 ),
               ],
             ),

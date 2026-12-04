@@ -32,11 +32,12 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 
 ### Notes
 - Rich-text title + body editor (bold, italics, lists, links, etc.). Typed URLs become links automatically; ⌘/Ctrl+click (desktop) or long-press (mobile) opens one in the browser.
+- **Markdown notes** — convert any note to Markdown (or back to rich text) from the editor's ⋮ menu. A Markdown note has a Write / Preview switch: Write edits the raw Markdown, Preview renders headings, emphasis, lists, task lists, links, quotes, code blocks and tables. Each note reopens in the view you last used on that device. Converting saves the note's previous version in history first (even offline), and things the other format can't show — tables, images, HTML when converting to rich text — stay as readable Markdown text.
 - Compact title-only list, sorted by most recently edited, with search across title, body and tags.
 - **Tags** — add tags under a note's title (with suggestions from tags you already use). Each tag gets its own colour; tap a tag above the list to show only those notes.
 - On desktop the notes list can be hidden (sidebar button or ⌘/Ctrl+\\) for a wider editor.
 - Debounced auto-save while you type.
-- **History** — browse earlier versions of a note on a slider and restore one (the text it replaces is kept too). A version is saved at most every 10 minutes while you edit. Older history is thinned (every version from the last day, then one per day for a month, one per week for a year, one per month after that, up to 100 per note), so rarely edited notes keep years of history. Viewing history needs a connection.
+- **History** — browse earlier versions of a note on a slider and restore one (the text it replaces is kept too). A version is saved at most every 10 minutes while you edit. The version from just before a format conversion is always kept. Older history is thinned (every version from the last day, then one per day for a month, one per week for a year, one per month after that, up to 100 per note), so rarely edited notes keep years of history. Viewing history needs a connection.
 - Soft-delete with a Trash view to restore or permanently delete.
 
 ### To Do

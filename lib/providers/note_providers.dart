@@ -1,6 +1,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../models/note.dart';
+import '../models/note_format.dart';
 import '../repositories/note_repository.dart';
 import '../sync/sync_service.dart';
 import 'supabase_provider.dart';
@@ -27,8 +28,49 @@ class NoteList extends _$NoteList {
     return note;
   }
 
-  Future<void> edit(String id, {String? title, String? content}) async {
-    await _repo().update(id, title: title, content: content);
+  /// Returns false when the note changed format underneath the editor and
+  /// the edit was kept as a conflicted copy instead (see
+  /// [NoteRepository.update]).
+  Future<bool> edit(
+    String id, {
+    String? title,
+    String? content,
+    required NoteFormat editedAs,
+  }) async {
+    final saved = await _repo().update(
+      id,
+      title: title,
+      content: content,
+      editedAs: editedAs,
+    );
+    ref.invalidateSelf();
+    return saved;
+  }
+
+  /// Converts the note to format [to], queuing its current state as a
+  /// history version first. Returns false if it was already in [to].
+  Future<bool> convert(
+    String id,
+    NoteFormat to,
+    String Function(String content) convert,
+  ) async {
+    final converted = await _repo().convertFormat(id, to, convert);
+    ref.invalidateSelf();
+    return converted;
+  }
+
+  Future<void> restoreVersion(
+    String id, {
+    required String title,
+    required String content,
+    required NoteFormat format,
+  }) async {
+    await _repo().restoreVersion(
+      id,
+      title: title,
+      content: content,
+      format: format,
+    );
     ref.invalidateSelf();
   }
 

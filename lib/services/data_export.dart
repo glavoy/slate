@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:intl/intl.dart';
 
 import '../local/local_database.dart';
+import '../utils/markdown_conversion.dart';
 import '../utils/note_tags.dart';
 import '../widgets/rich_text_editor.dart';
 
@@ -118,15 +119,20 @@ Uint8List buildExportZip(ExportTables tables, {required DateTime exportedAt}) {
     final trashed = note['deleted_at'] != null;
     final folder = trashed ? 'notes/Trash' : 'notes';
     final base = uniqueFileName(sanitizeFileName(title), noteNames, folder);
-    final body = documentToMarkdown(
-      documentFromStoredContent(note['content'] as String? ?? ''),
-    );
+    final content = note['content'] as String? ?? '';
+    // Markdown notes are exported as written; rich notes are converted.
+    final body = note['format'] == 'markdown'
+        ? (content.isEmpty || content.endsWith('\n') ? content : '$content\n')
+        : documentToMarkdown(documentFromStoredContent(content));
     final heading = title.isEmpty ? 'Untitled' : title;
     final tags = decodeTags(note['tags']);
     final tagLine = tags.isEmpty
         ? ''
-        : 'Tags: ${tags.map((t) => _escapeInline('#$t')).join(' ')}\n\n';
-    add('$folder/$base.md', '# ${_escapeInline(heading)}\n\n$tagLine$body');
+        : 'Tags: ${tags.map((t) => escapeMarkdownInline('#$t')).join(' ')}\n\n';
+    add(
+      '$folder/$base.md',
+      '# ${escapeMarkdownInline(heading)}\n\n$tagLine$body',
+    );
   }
 
   final entriesByMetric = <Object?, List<Map<String, Object?>>>{};
@@ -216,7 +222,7 @@ String buildTodoCsv(List<Map<String, Object?>> simpleListRows) {
   final rows = <List<Object?>>[];
   for (final row in simpleListRows) {
     final doc = documentFromStoredContent(row['content'] as String? ?? '');
-    for (final line in _lines(doc)) {
+    for (final line in documentLines(doc)) {
       final text = line.ops.map((op) => op.text).join().trim();
       if (text.isEmpty) continue;
       final list = line.attributes[Attribute.list.key];
@@ -319,148 +325,4 @@ String uniqueFileName(String base, Set<String> used, [String folder = '']) {
   }
   used.add('$folder/$candidate'.toLowerCase());
   return candidate;
-}
-
-// ---------------------------------------------------------------------------
-// Quill Delta → Markdown
-
-class _Line {
-  final List<({String text, Map<String, dynamic> attrs})> ops;
-  final Map<String, dynamic> attributes;
-  _Line(this.ops, this.attributes);
-}
-
-/// Splits a document's Delta into lines: the inline runs and the block
-/// attributes carried by each line's trailing newline.
-List<_Line> _lines(Document doc) {
-  final lines = <_Line>[];
-  var current = <({String text, Map<String, dynamic> attrs})>[];
-  for (final op in doc.toDelta().toList()) {
-    if (!op.isInsert) continue;
-    final data = op.data;
-    final attrs = Map<String, dynamic>.from(op.attributes ?? const {});
-    if (data is! String) continue; // embeds (images etc.) have no Markdown
-    final parts = data.split('\n');
-    for (var i = 0; i < parts.length; i++) {
-      if (parts[i].isNotEmpty) current.add((text: parts[i], attrs: attrs));
-      if (i < parts.length - 1) {
-        lines.add(_Line(current, attrs));
-        current = [];
-      }
-    }
-  }
-  if (current.isNotEmpty) lines.add(_Line(current, const {}));
-  return lines;
-}
-
-/// Converts a Quill document to Markdown: bold, italic, underline (as
-/// `<u>`), strikethrough, inline code, links, headings, bullet / numbered /
-/// checkbox lists (with indent), quotes and code blocks.
-String documentToMarkdown(Document doc) {
-  final out = StringBuffer();
-  final orderedCounters = <int, int>{};
-  String? previousKind;
-
-  for (final line in _lines(doc)) {
-    final block = line.attributes;
-    final list = block[Attribute.list.key] as String?;
-    final indent = (block[Attribute.indent.key] as num?)?.toInt() ?? 0;
-    final isCode = block[Attribute.codeBlock.key] == true;
-
-    // Numbered list counters restart whenever the run is broken.
-    if (list == Attribute.ol.value) {
-      orderedCounters.removeWhere((level, _) => level > indent);
-      orderedCounters[indent] = (orderedCounters[indent] ?? 0) + 1;
-    } else if (list != null) {
-      orderedCounters.removeWhere((level, _) => level >= indent);
-    } else {
-      orderedCounters.clear();
-    }
-
-    if (isCode) {
-      final code = line.ops.map((o) => o.text).join();
-      if (previousKind != 'code') {
-        if (previousKind != null) out.write('\n\n');
-        out.write('```\n');
-      } else {
-        out.write('\n');
-      }
-      out.write(code);
-      previousKind = 'code';
-      continue;
-    }
-    if (previousKind == 'code') out.write('\n```');
-
-    final text = line.ops.map((o) => _inline(o.text, o.attrs)).join();
-    final kind = list != null ? 'list' : 'block';
-    // Skip blank paragraphs: Markdown separates blocks with blank lines anyway.
-    if (list == null && text.trim().isEmpty) {
-      if (previousKind == 'list') previousKind = 'block';
-      continue;
-    }
-
-    if (previousKind != null) {
-      out.write(previousKind == 'list' && kind == 'list' ? '\n' : '\n\n');
-    }
-
-    final pad = '    ' * indent;
-    final header = block[Attribute.header.key] as int?;
-    if (list == Attribute.ol.value) {
-      out.write('$pad${orderedCounters[indent]}. $text');
-    } else if (list == Attribute.checked.value) {
-      out.write('$pad- [x] $text');
-    } else if (list == Attribute.unchecked.value) {
-      out.write('$pad- [ ] $text');
-    } else if (list != null) {
-      out.write('$pad- $text');
-    } else if (header != null) {
-      out.write('${'#' * header.clamp(1, 6)} $text');
-    } else if (block[Attribute.blockQuote.key] == true) {
-      out.write('> $text');
-    } else {
-      out.write(_escapeLineStart(text));
-    }
-    previousKind = kind;
-  }
-  if (previousKind == 'code') out.write('\n```');
-  final result = out.toString();
-  return result.isEmpty ? '' : '$result\n';
-}
-
-String _inline(String raw, Map<String, dynamic> attrs) {
-  if (attrs[Attribute.inlineCode.key] == true) {
-    return raw.contains('`') ? '`` $raw ``' : '`$raw`';
-  }
-  // Emphasis markers can't sit next to whitespace, so keep it outside them.
-  final match = RegExp(r'^(\s*)(.*?)(\s*)$', dotAll: true).firstMatch(raw)!;
-  final lead = match.group(1)!;
-  final trail = match.group(3)!;
-  var s = _escapeInline(match.group(2)!);
-  if (s.isEmpty) return raw;
-
-  if (attrs[Attribute.strikeThrough.key] == true) s = '~~$s~~';
-  if (attrs[Attribute.underline.key] == true) s = '<u>$s</u>';
-  if (attrs[Attribute.italic.key] == true) s = '*$s*';
-  if (attrs[Attribute.bold.key] == true) s = '**$s**';
-  final link = attrs[Attribute.link.key];
-  if (link is String && link.isNotEmpty) {
-    s = '[$s](${link.replaceAll(' ', '%20').replaceAll(')', '%29')})';
-  }
-  return '$lead$s$trail';
-}
-
-String _escapeInline(String s) =>
-    s.replaceAllMapped(RegExp(r'[\\`*_\[\]<]'), (m) => '\\${m[0]}');
-
-/// Stops a plain paragraph that happens to start like Markdown syntax
-/// (`# `, `- `, `1. `, `> `) from being read as a heading/list/quote.
-String _escapeLineStart(String s) {
-  final m = RegExp(r'^(#{1,6} |[-+] |>|\d+[.)] )').firstMatch(s);
-  if (m == null) return s;
-  final first = m[0]!;
-  if (RegExp(r'^\d').hasMatch(first)) {
-    final digits = RegExp(r'^\d+').firstMatch(first)![0]!;
-    return '$digits\\${s.substring(digits.length)}';
-  }
-  return '\\$s';
 }

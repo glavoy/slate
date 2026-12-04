@@ -37,6 +37,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             tooltip: 'Delete note',
             onPressed: () => _editorController.confirmDelete(context),
           ),
+          NoteFormatMenuButton(controller: _editorController),
         ],
       ),
       body: NoteEditorPane(

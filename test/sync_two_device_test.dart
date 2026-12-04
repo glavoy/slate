@@ -23,6 +23,7 @@ class FakeSyncRemote implements SyncRemote {
     'simple_list': 'user_id',
     'tracker_metrics': 'id',
     'tracker_entries': 'id',
+    'note_versions': 'id',
   };
 
   static const _compositeKeys = {
@@ -67,8 +68,18 @@ class FakeSyncRemote implements SyncRemote {
     row['updated_at'] = _stamp();
   }
 
+  /// Inserts into note_versions so far (the server-only history table).
+  int noteVersionInserts = 0;
+
   @override
   Future<RemoteRow> insert(String table, RemoteRow payload) async {
+    if (table == 'note_versions') {
+      noteVersionInserts++;
+      // Foreign key to notes, as on the real server.
+      if (!rows('notes').any((n) => n['id'] == payload['note_id'])) {
+        throw StateError('note_versions_note_id_fkey');
+      }
+    }
     final keyColumn = _keyColumns[table]!;
     final key = payload[keyColumn];
     final existingByKey = rows(table)
@@ -251,6 +262,47 @@ class TestDevice {
     values.add(id);
     local.execute('UPDATE notes SET ${fields.join(', ')} WHERE id = ?', values);
   }
+
+  // Mirrors NoteRepository.convertFormat: the current state is queued as a
+  // 'conversion' version, then content and format change together.
+  void convertNote(
+    String id, {
+    required String format,
+    required String content,
+    required String clientTime,
+  }) {
+    local.transaction(() {
+      final row = note(id)!;
+      local.execute(
+        '''
+        INSERT INTO note_version_outbox (
+          id, note_id, title, content, format, kind, edited_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, 'conversion', ?, ?)
+        ''',
+        [
+          'version-$id-$clientTime',
+          id,
+          row['title'],
+          row['content'],
+          row['format'],
+          row['client_modified_at'],
+          clientTime,
+        ],
+      );
+      local.execute(
+        '''
+        UPDATE notes
+        SET content = ?, format = ?, updated_at = ?, client_modified_at = ?,
+            sync_status = 'pending'
+        WHERE id = ?
+        ''',
+        [content, format, clientTime, clientTime, id],
+      );
+    });
+  }
+
+  List<Map<String, Object?>> outbox() =>
+      local.select('SELECT * FROM note_version_outbox');
 
   void deleteNote(String id, {required String clientTime}) {
     local.execute(
@@ -573,6 +625,162 @@ void main() {
         'task-0000',
       ])!['title'],
       'Updated task-0000',
+    );
+  });
+
+  group('note format', () {
+    const rich = '[{"insert":"Hello\\n"}]';
+
+    test('a conversion syncs content and format together and uploads the '
+        'pre-conversion version', () async {
+      phone.createNote(
+        id: 'n1',
+        title: 'Plan',
+        content: rich,
+        clientTime: t(0),
+      );
+      await phone.sync();
+      await laptop.sync();
+
+      // Converted offline: nothing reaches the server until the next sync.
+      phone.convertNote(
+        'n1',
+        format: 'markdown',
+        content: 'Hello\n',
+        clientTime: t(5),
+      );
+      expect(remote.rows('note_versions'), isEmpty);
+
+      await phone.sync();
+      final versions = remote.rows('note_versions');
+      expect(versions, hasLength(1));
+      expect(versions.single['content'], rich);
+      expect(versions.single['format'], 'rich');
+      expect(versions.single['kind'], 'conversion');
+      expect(phone.outbox(), isEmpty);
+      final server = phone.serverNotes().single;
+      expect(server['format'], 'markdown');
+      expect(server['content'], 'Hello\n');
+
+      await laptop.sync();
+      expect(laptop.note('n1')!['format'], 'markdown');
+      expect(laptop.note('n1')!['content'], 'Hello\n');
+
+      // Uploaded once only.
+      await phone.sync();
+      expect(remote.noteVersionInserts, 1);
+    });
+
+    test(
+      'a version queued for a never-synced note goes up after the note',
+      () async {
+        phone.createNote(
+          id: 'n1',
+          title: 'New',
+          content: rich,
+          clientTime: t(0),
+        );
+        phone.convertNote(
+          'n1',
+          format: 'markdown',
+          content: 'Hello\n',
+          clientTime: t(1),
+        );
+
+        await phone.sync();
+
+        expect(phone.serverNotes().single['format'], 'markdown');
+        expect(remote.rows('note_versions').single['note_id'], 'n1');
+        expect(phone.outbox(), isEmpty);
+      },
+    );
+
+    test('a queued version is kept while its note cannot be pushed and '
+        'dropped once the note is deleted', () async {
+      phone.createNote(id: 'n1', title: 'New', content: rich, clientTime: t(0));
+      phone.convertNote(
+        'n1',
+        format: 'markdown',
+        content: 'Hello\n',
+        clientTime: t(1),
+      );
+      phone.deleteNote('n1', clientTime: t(2));
+
+      await phone.sync();
+
+      expect(phone.outbox(), isEmpty);
+      expect(remote.rows('note_versions'), isEmpty);
+    });
+
+    test('convert on one device vs a newer rich edit on the other: the '
+        'converted note survives as a conflicted copy in Markdown', () async {
+      phone.createNote(
+        id: 'n1',
+        title: 'Plan',
+        content: rich,
+        clientTime: t(0),
+      );
+      await phone.sync();
+      await laptop.sync();
+
+      phone.convertNote(
+        'n1',
+        format: 'markdown',
+        content: 'Hello\n',
+        clientTime: t(5),
+      );
+      await phone.sync();
+
+      laptop.editNote(
+        'n1',
+        content: '[{"insert":"Hello there\\n"}]',
+        clientTime: t(10),
+      );
+      await laptop.sync();
+
+      final notes = laptop.allNotes();
+      final original = notes.firstWhere((n) => n['id'] == 'n1');
+      expect(original['format'], 'rich');
+      expect(original['content'], '[{"insert":"Hello there\\n"}]');
+      final copy = notes.firstWhere(
+        (n) => (n['title'] as String).contains('conflicted copy'),
+      );
+      expect(copy['format'], 'markdown');
+      expect(copy['content'], 'Hello\n');
+
+      await phone.sync();
+      expect(phone.note('n1')!['format'], 'rich');
+    });
+
+    test(
+      'a format-only difference still counts as a content conflict',
+      () async {
+        phone.createNote(
+          id: 'n1',
+          title: 'Plan',
+          content: '',
+          clientTime: t(0),
+        );
+        await phone.sync();
+        await laptop.sync();
+
+        phone.convertNote(
+          'n1',
+          format: 'markdown',
+          content: '',
+          clientTime: t(5),
+        );
+        await phone.sync();
+        laptop.editNote('n1', title: 'Plan', clientTime: t(10));
+        await laptop.sync();
+
+        expect(
+          laptop.allNotes().where(
+            (n) => (n['title'] as String).contains('conflicted copy'),
+          ),
+          hasLength(1),
+        );
+      },
     );
   });
 }

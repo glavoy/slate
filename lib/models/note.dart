@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../utils/note_tags.dart';
+import 'note_format.dart';
 
 part 'note.freezed.dart';
 part 'note.g.dart';
@@ -22,6 +23,9 @@ abstract class Note with _$Note {
     @JsonKey(name: 'user_id') required String userId,
     @Default('') String title,
     @Default('') String content,
+    @JsonKey(fromJson: NoteFormat.fromDb, toJson: NoteFormat.toDb)
+    @Default(NoteFormat.rich)
+    NoteFormat format,
     @JsonKey(fromJson: _tagsFromJson, toJson: _tagsToJson)
     @Default(<String>[])
     List<String> tags,

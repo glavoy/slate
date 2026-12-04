@@ -66,7 +66,7 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
               _searchQuery.trim().isEmpty ||
               matchesQuery(_searchQuery, [
                 n.title,
-                noteBodyPreview(n.content),
+                noteBodyPreview(n.content, format: n.format),
                 ...n.tags,
               ]),
         )
@@ -323,6 +323,8 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
                 tooltip: 'Note history',
                 onPressed: () => _editorController.showHistory(context),
               ),
+            if (_isWide && _selectedNoteId != null)
+              NoteFormatMenuButton(controller: _editorController),
             IconButton(
               icon: const Icon(Icons.delete_sweep_outlined),
               iconSize: 20,

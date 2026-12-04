@@ -2,19 +2,26 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
+import '../local/note_conflict_copy.dart';
 import '../models/note.dart';
+import '../models/note_format.dart';
 import '../sync/sync_service.dart';
 import '../utils/note_tags.dart';
 
 class NoteRepository {
-  NoteRepository(this._client);
+  NoteRepository(
+    SupabaseClient client, {
+    LocalDatabase? local,
+    String Function()? currentUserId,
+  }) : _local = local ?? LocalDatabase.instance,
+       _currentUserId = currentUserId ?? (() => client.auth.currentUser!.id);
 
-  final SupabaseClient _client;
-  final _local = LocalDatabase.instance;
+  final LocalDatabase _local;
+  final String Function() _currentUserId;
   static const _uuid = Uuid();
 
   Future<List<Note>> fetchAll() async {
-    final userId = _client.auth.currentUser!.id;
+    final userId = _currentUserId();
     final rows = _local.select(
       '''
       SELECT * FROM notes
@@ -27,7 +34,7 @@ class NoteRepository {
   }
 
   Future<List<Note>> fetchDeleted() async {
-    final userId = _client.auth.currentUser!.id;
+    final userId = _currentUserId();
     final rows = _local.select(
       '''
       SELECT * FROM notes
@@ -42,6 +49,7 @@ class NoteRepository {
   Future<Note> create({
     String title = '',
     String content = '',
+    NoteFormat format = NoteFormat.rich,
     List<String> tags = const [],
   }) async {
     final now = nowIso();
@@ -49,15 +57,16 @@ class NoteRepository {
     _local.execute(
       '''
       INSERT INTO notes (
-        id, user_id, title, content, tags, pinned, deleted_at, created_at,
-        updated_at, sync_status, client_modified_at, pending_delete
-      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0)
+        id, user_id, title, content, format, tags, pinned, deleted_at,
+        created_at, updated_at, sync_status, client_modified_at, pending_delete
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0)
       ''',
       [
         id,
-        _client.auth.currentUser!.id,
+        _currentUserId(),
         title,
         content,
+        format.db,
         encodeTags(tags),
         now,
         now,
@@ -70,7 +79,17 @@ class NoteRepository {
     );
   }
 
-  Future<void> update(String id, {String? title, String? content}) async {
+  /// Saves an editor's title/content. [editedAs] is the format the editor
+  /// had the note open in: if the note has since changed format (converted
+  /// on another device, or restored to a version in the other format), the
+  /// edit can't be written into it, so it is kept as a "(conflicted copy …)"
+  /// note instead. Returns false in that case, so the editor reloads.
+  Future<bool> update(
+    String id, {
+    String? title,
+    String? content,
+    required NoteFormat editedAs,
+  }) async {
     final now = nowIso();
     final fields = <String>['updated_at = ?', 'client_modified_at = ?'];
     final values = <Object?>[now, now];
@@ -82,12 +101,101 @@ class NoteRepository {
       fields.add('content = ?');
       values.add(content);
     }
-    values.add(id);
-    _local.execute('''
+    values
+      ..add(id)
+      ..add(editedAs.db);
+    final saved = _local.transaction(() {
+      _local.execute('''
+        UPDATE notes
+        SET ${fields.join(', ')}, sync_status = 'pending'
+        WHERE id = ? AND format = ?
+        ''', values);
+      if (_local.db.updatedRows > 0) return true;
+      final current = _local.selectOne('SELECT * FROM notes WHERE id = ?', [
+        id,
+      ]);
+      if (current == null) return true; // deleted: nothing to keep it in
+      insertConflictedNoteCopy(_local, {
+        ...current,
+        'title': title ?? current['title'],
+        'content': content ?? current['content'],
+        'format': editedAs.db,
+      }, _currentUserId());
+      return false;
+    });
+    SyncService.instance.schedulePush();
+    return saved;
+  }
+
+  /// Converts note [id] to format [to] with [convert] (old content → new
+  /// content). In one transaction: the current title/content/format are
+  /// queued as a 'conversion' history version (uploaded at the next sync,
+  /// so this works offline), then content and format change together. If
+  /// anything throws, nothing changes. Returns false if the note was
+  /// already in [to] (or is gone).
+  Future<bool> convertFormat(
+    String id,
+    NoteFormat to,
+    String Function(String content) convert,
+  ) async {
+    final converted = _local.transaction(() {
+      final row = _local.selectOne('SELECT * FROM notes WHERE id = ?', [id]);
+      if (row == null || NoteFormat.fromDb(row['format']) == to) return false;
+      final content = (row['content'] ?? '').toString();
+      final title = (row['title'] ?? '').toString();
+      if (!isBlankNoteContent(content) || title.isNotEmpty) {
+        final queuedAt = nowIso();
+        _local.execute(
+          '''
+          INSERT INTO note_version_outbox (
+            id, note_id, title, content, format, kind, edited_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, 'conversion', ?, ?)
+          ''',
+          [
+            _uuid.v4(),
+            id,
+            title,
+            content,
+            NoteFormat.fromDb(row['format']).db,
+            (row['client_modified_at'] ?? queuedAt).toString(),
+            queuedAt,
+          ],
+        );
+      }
+      final now = nowIso();
+      _local.execute(
+        '''
+        UPDATE notes
+        SET content = ?, format = ?, updated_at = ?, client_modified_at = ?,
+            sync_status = 'pending'
+        WHERE id = ?
+        ''',
+        [convert(content), to.db, now, now, id],
+      );
+      return true;
+    });
+    if (converted) SyncService.instance.schedulePush();
+    return converted;
+  }
+
+  /// Replaces the note's title, content and format with a version from its
+  /// history. The text it replaces was already saved as a version.
+  Future<void> restoreVersion(
+    String id, {
+    required String title,
+    required String content,
+    required NoteFormat format,
+  }) async {
+    final now = nowIso();
+    _local.execute(
+      '''
       UPDATE notes
-      SET ${fields.join(', ')}, sync_status = 'pending'
+      SET title = ?, content = ?, format = ?, updated_at = ?,
+          client_modified_at = ?, sync_status = 'pending'
       WHERE id = ?
-      ''', values);
+      ''',
+      [title, content, format.db, now, now, id],
+    );
     SyncService.instance.schedulePush();
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slate/local/local_database.dart';
 import 'package:slate/services/data_export.dart';
+import 'package:slate/utils/markdown_conversion.dart';
 
 String md(List<Map<String, dynamic>> ops) =>
     documentToMarkdown(Document.fromJson(ops));
@@ -200,12 +201,18 @@ void main() {
         [ts, ts, ts, ts],
       );
 
-      void note(String id, String title, String content, {String? deleted}) {
+      void note(
+        String id,
+        String title,
+        String content, {
+        String? deleted,
+        String format = 'rich',
+      }) {
         db.execute(
-          '''INSERT INTO notes (id, user_id, title, content, pinned, deleted_at,
-             created_at, updated_at, client_modified_at)
-             VALUES (?, 'u1', ?, ?, 1, ?, ?, ?, ?)''',
-          [id, title, content, deleted, ts, ts, ts],
+          '''INSERT INTO notes (id, user_id, title, content, format, pinned,
+             deleted_at, created_at, updated_at, client_modified_at)
+             VALUES (?, 'u1', ?, ?, ?, 1, ?, ?, ?, ?)''',
+          [id, title, content, format, deleted, ts, ts, ts],
         );
       }
 
@@ -222,6 +229,7 @@ void main() {
       );
       note('n2', 'ideas_plans', 'legacy plain text');
       note('n3', 'Old', 'bye', deleted: ts);
+      note('n4', 'Raw', '| a_b |\n|---|\n*kept*', format: 'markdown');
 
       db.execute(
         '''INSERT INTO simple_list (user_id, content, updated_at,
@@ -289,6 +297,7 @@ void main() {
         'todo.csv',
         'notes/Ideas_Plans.md',
         'notes/ideas_plans (2).md',
+        'notes/Raw.md',
         'notes/Trash/Old.md',
         'tracker/Weight.csv',
       });
@@ -317,7 +326,8 @@ void main() {
       ]) {
         expect(task.containsKey(col), isFalse, reason: col);
       }
-      expect((tables['notes'] as List).length, 3);
+      expect((tables['notes'] as List).length, 4);
+      expect((tables['notes'] as List).last['format'], 'markdown');
       expect((tables['notes'] as List).first['pinned'], true);
       expect((tables['tracker_entries'] as List).length, 2);
       expect((tables['simple_list'] as List).single['content'], isNotEmpty);
@@ -343,6 +353,8 @@ void main() {
         files['notes/ideas_plans (2).md'],
         '# ideas\\_plans\n\nlegacy plain text\n',
       );
+      // Markdown notes are exported exactly as written.
+      expect(files['notes/Raw.md'], '# Raw\n\n| a_b |\n|---|\n*kept*\n');
     });
   });
 }

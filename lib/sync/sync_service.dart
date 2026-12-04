@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
+import '../local/note_conflict_copy.dart';
 import 'sync_remote.dart';
 
 /// Bidirectional sync between the local SQLite database and Supabase.
@@ -57,7 +57,6 @@ class SyncService {
   Timer? _pushDebounce;
   Completer<void>? _idleCompleter;
   final _changes = StreamController<void>.broadcast();
-  static const _uuid = Uuid();
 
   bool _busy = false;
   bool _isPaused = false;
@@ -342,6 +341,11 @@ class SyncService {
     String userId,
   ) async {
     final syncTime = nowIso();
+    // Queued note versions go up before the note changes they precede, so
+    // the server's own snapshot trigger sees them and doesn't duplicate
+    // them. A version whose note isn't on the server yet waits for the
+    // second pass, after the notes push.
+    await _flushNoteVersionOutbox(remote, local, userId);
     for (final table in _tables) {
       final rows = local.select(
         '''
@@ -359,6 +363,53 @@ class SyncService {
           _logSyncError('push ${table.name}', error, stackTrace);
         }
       }
+    }
+    await _flushNoteVersionOutbox(remote, local, userId);
+  }
+
+  /// Uploads note versions queued locally (the snapshot taken just before a
+  /// format conversion, possibly offline) into the server-only
+  /// `note_versions` table. The client-made id makes a retry after a lost
+  /// response harmless: the duplicate insert is a unique violation.
+  Future<void> _flushNoteVersionOutbox(
+    SyncRemote remote,
+    LocalDatabase local,
+    String userId,
+  ) async {
+    final queued = local.select(
+      'SELECT * FROM note_version_outbox ORDER BY created_at',
+    );
+    for (final version in queued) {
+      final id = version['id'];
+      final note = local.selectOne(
+        'SELECT pending_delete, server_version FROM notes '
+        'WHERE id = ? AND user_id = ?',
+        [version['note_id'], userId],
+      );
+      if (note == null || sqlToBool(note['pending_delete'])) {
+        // The note is gone, so its history goes with it.
+        local.execute('DELETE FROM note_version_outbox WHERE id = ?', [id]);
+        continue;
+      }
+      // Never pushed: the server has no note to attach a version to yet.
+      if (note['server_version'] == null) continue;
+      try {
+        await remote.insert('note_versions', {
+          'id': id,
+          'note_id': version['note_id'],
+          'title': version['title'],
+          'content': version['content'],
+          'format': version['format'],
+          'kind': version['kind'],
+          'edited_at': version['edited_at'],
+        });
+      } on RemoteUniqueViolation {
+        // Already uploaded by an earlier attempt.
+      } catch (error, stackTrace) {
+        _logSyncError('push note_version_outbox', error, stackTrace);
+        continue;
+      }
+      local.execute('DELETE FROM note_version_outbox WHERE id = ?', [id]);
     }
   }
 
@@ -653,9 +704,12 @@ class SyncService {
 
   // Tags are deliberately not compared: a tag-only disagreement resolves
   // last-writer-wins rather than spawning a duplicate "conflicted copy" note.
+  // Format is: the same text means something else in the other format.
   bool _noteContentDiffers(Map<String, Object?> a, Map<String, Object?> b) {
     return (a['title'] ?? '').toString() != (b['title'] ?? '').toString() ||
-        (a['content'] ?? '').toString() != (b['content'] ?? '').toString();
+        (a['content'] ?? '').toString() != (b['content'] ?? '').toString() ||
+        (a['format'] ?? 'rich').toString() !=
+            (b['format'] ?? 'rich').toString();
   }
 
   /// Preserves the losing side of a notes conflict as a new pending note. It
@@ -665,38 +719,7 @@ class SyncService {
     Map<String, Object?> source,
     String userId,
   ) {
-    final now = nowIso();
-    final stamp = _conflictStamp(DateTime.now());
-    final baseTitle = (source['title'] ?? '').toString();
-    final title = baseTitle.isEmpty
-        ? '(conflicted copy $stamp)'
-        : '$baseTitle (conflicted copy $stamp)';
-    local.execute(
-      '''
-      INSERT INTO notes (
-        id, user_id, title, content, tags, pinned, deleted_at, created_at,
-        updated_at, sync_status, client_modified_at, pending_delete,
-        server_version
-      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0, NULL)
-      ''',
-      [
-        _uuid.v4(),
-        userId,
-        title,
-        (source['content'] ?? '').toString(),
-        (source['tags'] ?? '[]').toString(),
-        now,
-        now,
-        now,
-      ],
-    );
-  }
-
-  static String _conflictStamp(DateTime dt) {
-    final local = dt.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${local.year}-${two(local.month)}-${two(local.day)} '
-        '${two(local.hour)}:${two(local.minute)}';
+    insertConflictedNoteCopy(local, source, userId);
   }
 
   // ── Pull ─────────────────────────────────────────────────────────────────────
@@ -983,6 +1006,7 @@ class SyncService {
       'user_id',
       'title',
       'content',
+      'format',
       'tags',
       'pinned',
       'deleted_at',

@@ -88,6 +88,7 @@ class LocalDatabase {
         user_id TEXT NOT NULL,
         title TEXT NOT NULL DEFAULT '',
         content TEXT NOT NULL DEFAULT '',
+        format TEXT NOT NULL DEFAULT 'rich',
         tags TEXT NOT NULL DEFAULT '[]',
         pinned INTEGER NOT NULL DEFAULT 0,
         deleted_at TEXT,
@@ -167,6 +168,31 @@ class LocalDatabase {
       );
     ''');
 
+    // Local-only: note versions waiting to be uploaded to the server-only
+    // note_versions table (a snapshot taken just before an offline format
+    // conversion). Flushed by SyncService; never pulled.
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS note_version_outbox (
+        id TEXT PRIMARY KEY,
+        note_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        format TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        edited_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    ''');
+
+    // Local-only: each Markdown note's last Write / Preview choice on this
+    // device. Deliberately not synced.
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS note_view_state (
+        note_id TEXT PRIMARY KEY,
+        view TEXT NOT NULL
+      );
+    ''');
+
     _migrateSchema();
   }
 
@@ -229,6 +255,13 @@ class LocalDatabase {
         .toSet();
     if (!noteColumns.contains('tags')) {
       execute("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
+    }
+    // Note format (rich / markdown). The server default matches, so no
+    // re-pull is needed.
+    if (!noteColumns.contains('format')) {
+      execute(
+        "ALTER TABLE notes ADD COLUMN format TEXT NOT NULL DEFAULT 'rich'",
+      );
     }
     // Tracker metric kinds. Server defaults match these (every existing
     // metric is number + sum), so no re-pull is needed.
@@ -314,6 +347,8 @@ class LocalDatabase {
         execute('DELETE FROM $table');
       }
       execute('DELETE FROM task_alerts');
+      execute('DELETE FROM note_version_outbox');
+      execute('DELETE FROM note_view_state');
       execute('DELETE FROM sync_meta');
     });
   }

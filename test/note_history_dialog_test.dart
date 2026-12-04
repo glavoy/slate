@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slate/models/note_format.dart';
 import 'package:slate/models/note_version.dart';
 import 'package:slate/providers/note_history_providers.dart';
 import 'package:slate/repositories/note_history_repository.dart';
@@ -13,7 +15,8 @@ class FakeNoteHistoryRepository implements NoteHistoryRepository {
   final List<NoteVersion> versions;
   final bool failLoad;
   bool failSnapshot = false;
-  final snapshots = <({String title, String content})>[];
+  final snapshots =
+      <({String title, String content, NoteFormat format, String kind})>[];
 
   @override
   Future<List<NoteVersion>> fetchVersions(String noteId) async {
@@ -26,10 +29,12 @@ class FakeNoteHistoryRepository implements NoteHistoryRepository {
     required String noteId,
     required String title,
     required String content,
+    required NoteFormat format,
+    String kind = 'restore',
     DateTime? editedAt,
   }) async {
     if (failSnapshot) throw Exception('offline');
-    snapshots.add((title: title, content: content));
+    snapshots.add((title: title, content: content, format: format, kind: kind));
   }
 }
 
@@ -48,6 +53,7 @@ Future<List<NoteVersion?>> pumpHistory(
   WidgetTester tester,
   FakeNoteHistoryRepository repo, {
   String currentContent = '',
+  NoteFormat currentFormat = NoteFormat.rich,
 }) async {
   final results = <NoteVersion?>[];
   await tester.binding.setSurfaceSize(const Size(900, 900));
@@ -69,6 +75,7 @@ Future<List<NoteVersion?>> pumpHistory(
                   currentContent: currentContent.isEmpty
                       ? delta('current text')
                       : currentContent,
+                  currentFormat: currentFormat,
                 ),
               ),
               child: const Text('open'),
@@ -166,5 +173,41 @@ void main() {
 
     await pumpHistory(tester, FakeNoteHistoryRepository([]));
     expect(find.textContaining('No earlier versions yet'), findsOne);
+  });
+
+  testWidgets('previews Markdown versions and keeps the format on restore', (
+    tester,
+  ) async {
+    final beforeConversion = version(
+      'v3',
+      'rich draft',
+      DateTime(2026, 4, 4, 8),
+    ).copyWith(kind: 'conversion');
+    final repo = FakeNoteHistoryRepository([beforeConversion]);
+    final results = await pumpHistory(
+      tester,
+      repo,
+      currentContent: '# Now **Markdown**',
+      currentFormat: NoteFormat.markdown,
+    );
+
+    // The newest saved version: the rich text from before the conversion.
+    expect(find.textContaining('before converting to Markdown'), findsOne);
+    expect(previewText(tester), 'rich draft');
+
+    await tester.tap(find.byTooltip('Newer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Current version · Markdown'), findsOneWidget);
+    expect(find.byType(Markdown), findsOneWidget);
+    expect(find.text('Now Markdown', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Older'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+
+    expect(repo.snapshots.single.format, NoteFormat.markdown);
+    expect(repo.snapshots.single.kind, 'restore');
+    expect(results.single!.format, NoteFormat.rich);
   });
 }
