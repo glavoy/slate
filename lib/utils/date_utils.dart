@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../models/recurrence.dart';
 import '../providers/settings_providers.dart';
 
@@ -238,4 +239,19 @@ const defaultDueTime = TimeOfDay(hour: 8, minute: 0);
 TimeOfDay nextHourDefaultDueTime([DateTime? now]) {
   final n = now ?? DateTime.now();
   return TimeOfDay(hour: (n.hour + 1) % 24, minute: 0);
+}
+
+/// Default time for a new task due on [dueDate]: the next full hour when it
+/// is due today, otherwise 8:00 AM. After 11 PM the next hour is midnight,
+/// which falls on the following day, so a task due tomorrow then defaults to
+/// midnight rather than 8:00 AM.
+TimeOfDay newTaskDueTime(DateTime dueDate, [DateTime? now]) {
+  final n = now ?? DateTime.now();
+  final today = DateUtils.dateOnly(n);
+  final due = DateUtils.dateOnly(dueDate);
+  if (due == today) return nextHourDefaultDueTime(n);
+  if (n.hour == 23 && due == DateUtils.addDaysToDate(today, 1)) {
+    return nextHourDefaultDueTime(n);
+  }
+  return defaultDueTime;
 }

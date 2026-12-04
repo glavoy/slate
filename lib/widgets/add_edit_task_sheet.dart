@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../models/task.dart';
 import '../models/recurrence.dart';
 import '../providers/settings_providers.dart';
@@ -30,6 +31,9 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
   late final TextEditingController _notesCtrl;
   late DateTime _dueDate;
   late TimeOfDay _dueTime;
+  // Set once the user picks a time, so changing the date no longer replaces
+  // it with the default for that day.
+  bool _timePicked = false;
   late RecurrenceType _recurrence;
   // Custom (monthly by weekday) rule being edited.
   late int _ruleWeekday;
@@ -51,13 +55,13 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
     _notesCtrl = TextEditingController(text: t?.notes ?? '');
     final now = DateTime.now();
     _dueDate = t?.dueDate ?? widget.initialDate ?? now;
-    _dueTime = t?.dueTime != null
-        ? du.parseTime(t!.dueTime!)
-        : du.nextHourDefaultDueTime(now);
     // After 11 PM the next hour is midnight, which is tomorrow.
     if (_isNew && now.hour == 23 && DateUtils.isSameDay(_dueDate, now)) {
       _dueDate = DateUtils.addDaysToDate(_dueDate, 1);
     }
+    _dueTime = t?.dueTime != null
+        ? du.parseTime(t!.dueTime!)
+        : du.newTaskDueTime(_dueDate, now);
     _recurrence = t?.recurrence ?? RecurrenceType.none;
     final rule = t?.monthlyWeekdayRule ?? MonthlyWeekdayRule.fromDate(_dueDate);
     _ruleWeekday = rule.weekday;
@@ -88,7 +92,12 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-    if (picked != null) setState(() => _dueDate = picked);
+    if (picked == null) return;
+    setState(() {
+      _dueDate = picked;
+      // A new task follows the default for its day until a time is chosen.
+      if (_isNew && !_timePicked) _dueTime = du.newTaskDueTime(picked);
+    });
   }
 
   Future<void> _pickTime() async {
@@ -96,7 +105,11 @@ class _AddEditTaskSheetState extends ConsumerState<AddEditTaskSheet> {
       context: context,
       initialTime: _dueTime,
     );
-    if (picked != null) setState(() => _dueTime = picked);
+    if (picked == null) return;
+    setState(() {
+      _dueTime = picked;
+      _timePicked = true;
+    });
   }
 
   Future<void> _pickUntil() async {
