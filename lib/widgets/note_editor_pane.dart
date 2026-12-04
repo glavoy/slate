@@ -11,6 +11,8 @@ import '../providers/settings_providers.dart';
 import '../providers/supabase_provider.dart';
 import '../repositories/note_repository.dart';
 import '../utils/date_utils.dart';
+import '../utils/note_tags.dart';
+import 'note_tag_bar.dart';
 import 'rich_text_editor.dart';
 
 /// Plain-text preview for a note body. Supports both the new Quill Delta JSON
@@ -393,6 +395,19 @@ class _NoteEditorPaneState extends ConsumerState<NoteEditorPane> {
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.next,
                 onSubmitted: (_) => _focusEditorFromTitle(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: NoteTagBar(
+                  tags: note.tags,
+                  suggestions: allTags(notes.map((n) => n.tags)),
+                  onChanged: (tags) => ref
+                      .read(noteListProvider.notifier)
+                      .setTags(note.id, tags),
+                ),
               ),
             ),
             Expanded(

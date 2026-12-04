@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../utils/note_tags.dart';
+
 part 'note.freezed.dart';
 part 'note.g.dart';
 
@@ -10,6 +12,9 @@ DateTime? _dateFromJsonNullable(dynamic value) =>
     value == null ? null : DateTime.parse(value as String);
 String? _dateToJsonNullable(DateTime? dt) => dt?.toIso8601String();
 
+List<String> _tagsFromJson(dynamic value) => decodeTags(value);
+String _tagsToJson(List<String> tags) => encodeTags(tags);
+
 @freezed
 abstract class Note with _$Note {
   const factory Note({
@@ -17,6 +22,9 @@ abstract class Note with _$Note {
     @JsonKey(name: 'user_id') required String userId,
     @Default('') String title,
     @Default('') String content,
+    @JsonKey(fromJson: _tagsFromJson, toJson: _tagsToJson)
+    @Default(<String>[])
+    List<String> tags,
     @Default(false) bool pinned,
     @JsonKey(
       name: 'deleted_at',

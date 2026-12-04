@@ -32,7 +32,8 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 
 ### Notes
 - Rich-text title + body editor (bold, italics, lists, links, etc.). Typed URLs become links automatically; ⌘/Ctrl+click (desktop) or long-press (mobile) opens one in the browser.
-- Compact title-only list, sorted by most recently edited, with search across title and body.
+- Compact title-only list, sorted by most recently edited, with search across title, body and tags.
+- **Tags** — add tags under a note's title (with suggestions from tags you already use). Each tag gets its own colour; tap a tag above the list to show only those notes.
 - On desktop the notes list can be hidden (sidebar button or ⌘/Ctrl+\\) for a wider editor.
 - Debounced auto-save while you type.
 - Soft-delete with a Trash view to restore or permanently delete.

@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../models/note.dart';
 import '../sync/sync_service.dart';
+import '../utils/note_tags.dart';
 
 class NoteRepository {
   NoteRepository(this._client);
@@ -38,17 +39,30 @@ class NoteRepository {
     return rows.map(_noteFromRow).toList();
   }
 
-  Future<Note> create({String title = '', String content = ''}) async {
+  Future<Note> create({
+    String title = '',
+    String content = '',
+    List<String> tags = const [],
+  }) async {
     final now = nowIso();
     final id = _uuid.v4();
     _local.execute(
       '''
       INSERT INTO notes (
-        id, user_id, title, content, pinned, deleted_at, created_at,
+        id, user_id, title, content, tags, pinned, deleted_at, created_at,
         updated_at, sync_status, client_modified_at, pending_delete
-      ) VALUES (?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0)
+      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0)
       ''',
-      [id, _client.auth.currentUser!.id, title, content, now, now, now],
+      [
+        id,
+        _client.auth.currentUser!.id,
+        title,
+        content,
+        encodeTags(tags),
+        now,
+        now,
+        now,
+      ],
     );
     SyncService.instance.schedulePush();
     return _noteFromRow(
@@ -74,6 +88,22 @@ class NoteRepository {
       SET ${fields.join(', ')}, sync_status = 'pending'
       WHERE id = ?
       ''', values);
+    SyncService.instance.schedulePush();
+  }
+
+  Future<void> setTags(String id, List<String> tags) async {
+    final now = nowIso();
+    _local.execute(
+      '''
+      UPDATE notes
+      SET tags = ?,
+          updated_at = ?,
+          client_modified_at = ?,
+          sync_status = 'pending'
+      WHERE id = ?
+      ''',
+      [encodeTags(tags), now, now, id],
+    );
     SyncService.instance.schedulePush();
   }
 

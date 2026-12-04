@@ -651,6 +651,8 @@ class SyncService {
     );
   }
 
+  // Tags are deliberately not compared: a tag-only disagreement resolves
+  // last-writer-wins rather than spawning a duplicate "conflicted copy" note.
   bool _noteContentDiffers(Map<String, Object?> a, Map<String, Object?> b) {
     return (a['title'] ?? '').toString() != (b['title'] ?? '').toString() ||
         (a['content'] ?? '').toString() != (b['content'] ?? '').toString();
@@ -672,16 +674,17 @@ class SyncService {
     local.execute(
       '''
       INSERT INTO notes (
-        id, user_id, title, content, pinned, deleted_at, created_at,
+        id, user_id, title, content, tags, pinned, deleted_at, created_at,
         updated_at, sync_status, client_modified_at, pending_delete,
         server_version
-      ) VALUES (?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0, NULL)
+      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, 'pending', ?, 0, NULL)
       ''',
       [
         _uuid.v4(),
         userId,
         title,
         (source['content'] ?? '').toString(),
+        (source['tags'] ?? '[]').toString(),
         now,
         now,
         now,
@@ -980,6 +983,7 @@ class SyncService {
       'user_id',
       'title',
       'content',
+      'tags',
       'pinned',
       'deleted_at',
       'created_at',

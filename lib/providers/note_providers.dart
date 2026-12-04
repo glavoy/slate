@@ -21,14 +21,19 @@ class NoteList extends _$NoteList {
     return _repo().fetchAll();
   }
 
-  Future<Note> create() async {
-    final note = await _repo().create();
+  Future<Note> create({List<String> tags = const []}) async {
+    final note = await _repo().create(tags: tags);
     ref.invalidateSelf();
     return note;
   }
 
   Future<void> edit(String id, {String? title, String? content}) async {
     await _repo().update(id, title: title, content: content);
+    ref.invalidateSelf();
+  }
+
+  Future<void> setTags(String id, List<String> tags) async {
+    await _repo().setTags(id, tags);
     ref.invalidateSelf();
   }
 

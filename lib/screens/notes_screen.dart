@@ -6,7 +6,9 @@ import '../models/note.dart';
 import '../providers/note_providers.dart';
 import '../providers/settings_providers.dart';
 import '../utils/date_utils.dart' as du;
+import '../utils/note_tags.dart';
 import '../utils/search_utils.dart';
+import '../widgets/note_tag_bar.dart';
 import '../widgets/note_editor_pane.dart';
 import 'note_editor_screen.dart';
 
@@ -22,6 +24,9 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
   final _editorController = NoteEditorController();
   String _searchQuery = '';
   String? _selectedNoteId;
+
+  /// Tag the list is filtered to, or null for all notes.
+  String? _tagFilter;
   final _pendingCreatedNoteIds = <String>{};
   bool _autoFocusTitle = false;
   bool _isWide = false;
@@ -53,17 +58,27 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
   }
 
   List<Note> _filtered(List<Note> notes) {
-    if (_searchQuery.trim().isEmpty) return notes;
+    final tag = _tagFilter;
     return notes
+        .where((n) => tag == null || hasTag(n.tags, tag))
         .where(
           (n) =>
-              matchesQuery(_searchQuery, [n.title, noteBodyPreview(n.content)]),
+              _searchQuery.trim().isEmpty ||
+              matchesQuery(_searchQuery, [
+                n.title,
+                noteBodyPreview(n.content),
+                ...n.tags,
+              ]),
         )
         .toList();
   }
 
   Future<void> _createNote(BuildContext context, bool isWide) async {
-    final note = await ref.read(noteListProvider.notifier).create();
+    // A note created while filtering by a tag gets that tag, so it doesn't
+    // vanish from the filtered list.
+    final note = await ref
+        .read(noteListProvider.notifier)
+        .create(tags: [?_tagFilter]);
     if (!context.mounted) return;
     if (isWide) {
       setState(() {
@@ -142,7 +157,15 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
     ThemeData theme,
     ColorScheme cs,
   ) {
+    final tags = allTags(notes.map((n) => n.tags));
+    if (_tagFilter != null && !hasTag(tags, _tagFilter!)) {
+      // The last note with this tag lost it or was deleted.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _tagFilter = null);
+      });
+    }
     final filtered = _filtered(notes);
+    final filtering = _searchQuery.trim().isNotEmpty || _tagFilter != null;
     return Column(
       children: [
         Padding(
@@ -180,11 +203,35 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
             ],
           ),
         ),
+        if (tags.isNotEmpty)
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(10, 3, 10, 5),
+              children: [
+                for (final tag in tags)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: TagChip(
+                      tag: tag,
+                      selected: _tagFilter?.toLowerCase() == tag.toLowerCase(),
+                      onTap: () => setState(
+                        () => _tagFilter =
+                            _tagFilter?.toLowerCase() == tag.toLowerCase()
+                            ? null
+                            : tag,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         Expanded(
           child: filtered.isEmpty
               ? Center(
                   child: Text(
-                    _searchQuery.isEmpty ? 'No notes yet' : 'No matching notes',
+                    filtering ? 'No matching notes' : 'No notes yet',
                     style: TextStyle(
                       color: cs.onSurface.withValues(alpha: 0.5),
                       fontSize: 14,
@@ -449,7 +496,22 @@ class _NoteListTile extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                for (final tag in note.tags.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(left: 3),
+                    child: Tooltip(
+                      message: tag,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: tagColors(tag, theme.brightness).dot,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 6),
                 Text(
                   _relativeDate(note.updatedAt, dateStyle, timeStyle),
                   style: theme.textTheme.bodySmall?.copyWith(

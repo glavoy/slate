@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:intl/intl.dart';
 
 import '../local/local_database.dart';
+import '../utils/note_tags.dart';
 import '../widgets/rich_text_editor.dart';
 
 /// Builds the "Export all data" zip. Everything here is pure (no Flutter UI,
@@ -67,6 +68,8 @@ ExportTables readExportTables(LocalDatabase db) {
               if (!_excludedColumns.contains(entry.key))
                 entry.key: (_boolColumns[table]?.contains(entry.key) ?? false)
                     ? sqlToBool(entry.value)
+                    : (table == 'notes' && entry.key == 'tags')
+                    ? decodeTags(entry.value)
                     : entry.value,
           },
       ],
@@ -100,7 +103,11 @@ Uint8List buildExportZip(ExportTables tables, {required DateTime exportedAt}) {
       documentFromStoredContent(note['content'] as String? ?? ''),
     );
     final heading = title.isEmpty ? 'Untitled' : title;
-    add('$folder/$base.md', '# ${_escapeInline(heading)}\n\n$body');
+    final tags = decodeTags(note['tags']);
+    final tagLine = tags.isEmpty
+        ? ''
+        : 'Tags: ${tags.map((t) => _escapeInline('#$t')).join(' ')}\n\n';
+    add('$folder/$base.md', '# ${_escapeInline(heading)}\n\n$tagLine$body');
   }
 
   final entriesByMetric = <Object?, List<Map<String, Object?>>>{};

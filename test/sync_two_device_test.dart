@@ -71,15 +71,15 @@ class FakeSyncRemote implements SyncRemote {
   Future<RemoteRow> insert(String table, RemoteRow payload) async {
     final keyColumn = _keyColumns[table]!;
     final key = payload[keyColumn];
-    final existingByKey = rows(
-      table,
-    ).where((r) => r[keyColumn] == key).isNotEmpty;
+    final existingByKey = rows(table)
+        .where((r) => r[keyColumn] == key)
+        .isNotEmpty;
     var existingByComposite = false;
     final composite = _compositeKeys[table];
     if (composite != null) {
-      existingByComposite = rows(
-        table,
-      ).where((r) => composite.every((c) => r[c] == payload[c])).isNotEmpty;
+      existingByComposite = rows(table)
+          .where((r) => composite.every((c) => r[c] == payload[c]))
+          .isNotEmpty;
     }
     if (existingByKey || existingByComposite) {
       throw RemoteUniqueViolation(table);
@@ -227,6 +227,7 @@ class TestDevice {
     String id, {
     String? title,
     String? content,
+    String? tags,
     required String clientTime,
   }) {
     final fields = <String>[
@@ -242,6 +243,10 @@ class TestDevice {
     if (content != null) {
       fields.add('content = ?');
       values.add(content);
+    }
+    if (tags != null) {
+      fields.add('tags = ?');
+      values.add(tags);
     }
     values.add(id);
     local.execute('UPDATE notes SET ${fields.join(', ')} WHERE id = ?', values);
@@ -317,6 +322,53 @@ void main() {
       expect(row['occurrence_index'], 2);
     },
   );
+
+  test('note tags round-trip between devices', () async {
+    phone.createNote(id: 'n1', title: 'Plan', content: 'x', clientTime: t(0));
+    phone.editNote('n1', tags: '["work","Ideas"]', clientTime: t(1));
+    await phone.sync();
+    await laptop.sync();
+
+    expect(remote.rows('notes').single['tags'], '["work","Ideas"]');
+    expect(laptop.note('n1')!['tags'], '["work","Ideas"]');
+  });
+
+  test('a conflicted copy keeps the losing side\'s tags', () async {
+    phone.createNote(id: 'n1', title: 'Plan', content: 'v1', clientTime: t(0));
+    await phone.sync();
+    await laptop.sync();
+
+    laptop.editNote(
+      'n1',
+      content: 'laptop edit',
+      tags: '["laptop"]',
+      clientTime: t(10),
+    );
+    phone.editNote('n1', content: 'phone edit', clientTime: t(20));
+    await phone.sync();
+    await laptop.sync();
+
+    final copy = laptop.allNotes().singleWhere(
+      (n) => (n['title'] as String).contains('conflicted copy'),
+    );
+    expect(copy['content'], 'laptop edit');
+    expect(copy['tags'], '["laptop"]');
+  });
+
+  test('a tag-only conflict resolves without a conflicted copy', () async {
+    phone.createNote(id: 'n1', title: 'Plan', content: 'v1', clientTime: t(0));
+    await phone.sync();
+    await laptop.sync();
+
+    laptop.editNote('n1', tags: '["old"]', clientTime: t(10));
+    phone.editNote('n1', tags: '["new"]', clientTime: t(20));
+    await phone.sync();
+    await laptop.sync();
+
+    expect(laptop.allNotes(), hasLength(1));
+    expect(laptop.note('n1')!['tags'], '["new"]');
+    expect(remote.rows('notes').single['tags'], '["new"]');
+  });
 
   test('the reported bug: a stale pending edit cannot destroy a newer remote '
       'edit — it becomes a conflicted copy instead', () async {

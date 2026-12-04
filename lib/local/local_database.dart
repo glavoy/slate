@@ -88,6 +88,7 @@ class LocalDatabase {
         user_id TEXT NOT NULL,
         title TEXT NOT NULL DEFAULT '',
         content TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '[]',
         pinned INTEGER NOT NULL DEFAULT 0,
         deleted_at TEXT,
         created_at TEXT NOT NULL,
@@ -187,9 +188,9 @@ class LocalDatabase {
 
     var addedServerVersion = false;
     for (final table in _syncedTables) {
-      final columns = select(
-        'PRAGMA table_info($table)',
-      ).map((row) => row['name'] as String).toSet();
+      final columns = select('PRAGMA table_info($table)')
+          .map((row) => row['name'] as String)
+          .toSet();
       if (!columns.contains('server_version')) {
         execute('ALTER TABLE $table ADD COLUMN server_version INTEGER');
         addedServerVersion = true;
@@ -203,9 +204,9 @@ class LocalDatabase {
 
     // Recurrence rule + end-condition columns. Server defaults match these,
     // so no re-pull is needed.
-    final taskColumns = select(
-      'PRAGMA table_info(tasks)',
-    ).map((row) => row['name'] as String).toSet();
+    final taskColumns = select('PRAGMA table_info(tasks)')
+        .map((row) => row['name'] as String)
+        .toSet();
     const recurrenceColumns = {
       'recurrence_rule': 'TEXT',
       'recurrence_until': 'TEXT',
@@ -216,6 +217,14 @@ class LocalDatabase {
       if (!taskColumns.contains(entry.key)) {
         execute('ALTER TABLE tasks ADD COLUMN ${entry.key} ${entry.value}');
       }
+    }
+    // Note tags (JSON text array). The server default matches, so existing
+    // synced notes need no re-pull.
+    final noteColumns = select('PRAGMA table_info(notes)')
+        .map((row) => row['name'] as String)
+        .toSet();
+    if (!noteColumns.contains('tags')) {
+      execute("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
     }
   }
 
