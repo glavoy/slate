@@ -180,6 +180,17 @@ class _NotesScreenState extends ConsumerState<NotesScreen> {
                   decoration: InputDecoration(
                     hintText: 'Search notes…',
                     prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            tooltip: 'Clear search',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          ),
                     isDense: true,
                     filled: true,
                     fillColor: cs.surfaceContainerHigh,

@@ -6,6 +6,10 @@ import '../utils/date_utils.dart' as du;
 /// Change this value to tune the tracker entry dialog's fixed date-control width.
 const double trackerEntryDateControlWidth = 300;
 
+/// Horizontal space an AlertDialog takes around its content: 40px inset
+/// padding and 24px content padding on each side.
+const double _dialogChromeWidth = 128;
+
 /// A compact date selector for tracker entries.
 ///
 /// It keeps date navigation within the range from 1 January 2000 through
@@ -53,15 +57,19 @@ class TrackerEntryDatePicker extends StatelessWidget {
       }
     }
 
+    // Phone-width dialogs clamp the control below its design width; tighten
+    // the buttons so the date label keeps room for one line. Decided from
+    // the screen width rather than a LayoutBuilder: AlertDialog measures its
+    // content's intrinsic size, which a LayoutBuilder can't report.
+    final compact =
+        MediaQuery.sizeOf(context).width <
+        trackerEntryDateControlWidth + _dialogChromeWidth;
+    final density = compact ? VisualDensity.compact : null;
+
     return SizedBox(
       width: trackerEntryDateControlWidth,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Phone-width dialogs clamp the control below its design width;
-          // tighten the buttons so the date label keeps room for one line.
-          final compact = constraints.maxWidth < trackerEntryDateControlWidth;
-          final density = compact ? VisualDensity.compact : null;
-
+      child: Builder(
+        builder: (context) {
           return InputDecorator(
             decoration: const InputDecoration(labelText: 'Date'),
             child: Row(

@@ -39,6 +39,23 @@ const _boolColumns = {
   'notes': {'pinned'},
 };
 
+/// Columns holding JSON text, written to the backup as real JSON lists.
+const _jsonListColumns = {
+  'tracker_metrics': {'field_names'},
+  'tracker_entries': {'extra_values'},
+};
+
+List<Object?> _decodeJsonList(Object? value) {
+  if (value is List) return value;
+  if (value is! String || value.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(value);
+    return decoded is List ? decoded : const [];
+  } on FormatException {
+    return const [];
+  }
+}
+
 const _orderBy = {
   'tasks': 'due_date, due_time, created_at',
   'notes': 'created_at',
@@ -70,6 +87,8 @@ ExportTables readExportTables(LocalDatabase db) {
                     ? sqlToBool(entry.value)
                     : (table == 'notes' && entry.key == 'tags')
                     ? decodeTags(entry.value)
+                    : (_jsonListColumns[table]?.contains(entry.key) ?? false)
+                    ? _decodeJsonList(entry.value)
                     : entry.value,
           },
       ],
@@ -212,8 +231,37 @@ String buildTrackerCsv(
   List<Map<String, Object?>> entries,
 ) {
   final unit = (metric['unit'] as String? ?? '').trim();
+  String withUnit(String header) => unit.isEmpty ? header : '$header ($unit)';
+
+  switch (metric['kind']) {
+    case 'yes_no':
+      return toCsv(
+        ['recorded_at', 'done', 'note'],
+        entries.map(
+          (e) => [_localTimestamp(e['recorded_at']), 'yes', e['note']],
+        ),
+      );
+    case 'multi':
+      final fields = [
+        for (final f in _decodeJsonList(metric['field_names'])) '$f',
+      ];
+      if (fields.isEmpty) break;
+      return toCsv(
+        ['recorded_at', ...fields.map(withUnit), 'note'],
+        entries.map((e) {
+          final extra = _decodeJsonList(e['extra_values']);
+          return [
+            _localTimestamp(e['recorded_at']),
+            _number(e['value']),
+            for (var i = 1; i < fields.length; i++)
+              i - 1 < extra.length ? _number(extra[i - 1]) : '',
+            e['note'],
+          ];
+        }),
+      );
+  }
   return toCsv(
-    ['recorded_at', unit.isEmpty ? 'value' : 'value ($unit)', 'note'],
+    ['recorded_at', withUnit('value'), 'note'],
     entries.map(
       (e) => [
         _localTimestamp(e['recorded_at']),

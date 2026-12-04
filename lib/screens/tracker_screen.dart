@@ -1,78 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/tracker_entry.dart';
 import '../models/tracker_metric.dart';
 import '../providers/settings_providers.dart';
 import '../providers/tracker_providers.dart';
 import '../utils/date_utils.dart' as du;
-import '../utils/tracker_overview_stats.dart';
+import '../utils/tracker_tile_stats.dart';
+import '../widgets/tracker_metric_dialog.dart';
 import 'tracker_metric_screen.dart';
 
 class TrackerScreen extends ConsumerWidget {
   const TrackerScreen({super.key});
-
-  Future<void> _createMetric(BuildContext context, WidgetRef ref) async {
-    final nameController = TextEditingController();
-    final unitController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New metric'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Name',
-                  hintText: 'e.g. Weight, Steps',
-                ),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: unitController,
-                decoration: const InputDecoration(
-                  labelText: 'Unit (optional)',
-                  hintText: 'e.g. kg, count',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(ctx).pop(true);
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
-      ),
-    );
-
-    if (saved == true) {
-      await ref
-          .read(trackerMetricsProvider.notifier)
-          .create(
-            name: nameController.text.trim(),
-            unit: unitController.text.trim().isEmpty
-                ? null
-                : unitController.text.trim(),
-          );
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -114,11 +53,34 @@ class TrackerScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton(
         heroTag: 'fab_tracker',
-        onPressed: () => _createMetric(context, ref),
+        tooltip: 'New metric',
+        onPressed: () => createTrackerMetric(context, ref),
         child: const Icon(Icons.add),
       ),
     );
   }
+}
+
+/// "Today", "Yesterday" or the date, for an entry's stored date.
+String formatTrackerDay(DateTime date, DateFormatStyle dateStyle) {
+  final now = DateTime.now();
+  final daysAgo = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime(date.year, date.month, date.day)).inDays;
+  if (daysAgo == 0) return 'Today';
+  if (daysAgo == 1) return 'Yesterday';
+  return du.formatDateAs(date, dateStyle);
+}
+
+/// Whether a yes/no metric has an entry dated today.
+bool isDoneToday(List<TrackerEntry> entries) {
+  final now = DateTime.now();
+  return entries.any((e) {
+    final at = e.recordedAt.toUtc();
+    return at.year == now.year && at.month == now.month && at.day == now.day;
+  });
 }
 
 class _MetricCard extends ConsumerWidget {
@@ -132,99 +94,35 @@ class _MetricCard extends ConsumerWidget {
     required this.colorScheme,
   });
 
-  String _formatValue(double v) {
-    if (v == v.roundToDouble()) return v.toInt().toString();
-    return v.toStringAsFixed(2);
-  }
-
-  String _formatStatValue(double value) {
-    final formatted = _formatValue(value);
-    return metric.unit == null ? formatted : '$formatted ${metric.unit}';
-  }
-
-  String _formatLastLogged(DateTime? date, DateFormatStyle dateStyle) {
-    if (date == null) return '-';
-
-    // Entries are dated by their UTC date (date-only entries are stored at
-    // UTC midnight), matching the overview stats and the entry list.
-    final utc = date.toUtc();
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final loggedDate = DateTime(utc.year, utc.month, utc.day);
-    final daysAgo = today.difference(loggedDate).inDays;
-
-    if (daysAgo == 0) return 'Today';
-    if (daysAgo == 1) return 'Yesterday';
-    return du.formatDateAs(loggedDate, dateStyle);
-  }
-
-  Future<void> _editMetric(BuildContext context, WidgetRef ref) async {
-    final nameController = TextEditingController(text: metric.name);
-    final unitController = TextEditingController(text: metric.unit ?? '');
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit metric'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Name'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: unitController,
-                decoration: const InputDecoration(
-                  labelText: 'Unit (optional)',
-                  hintText: 'e.g. kg, count',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(ctx).pop(true);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    if (saved == true) {
-      final newUnit = unitController.text.trim().isEmpty
-          ? null
-          : unitController.text.trim();
-      await ref
-          .read(trackerMetricsProvider.notifier)
-          .editMetric(
-            metric.id,
-            name: nameController.text.trim(),
-            unit: newUnit,
-            clearUnit: newUnit == null && metric.unit != null,
-          );
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final asyncEntries = ref.watch(trackerEntriesProvider(metric.id));
     final dateStyle = ref.watch(dateFormatNotifierProvider);
+    final entries = asyncEntries.value;
+    final stats = entries == null
+        ? null
+        : buildTrackerTileStats(
+            metric: metric,
+            entries: entries,
+            now: DateTime.now(),
+            formatDay: (d) => formatTrackerDay(d, dateStyle),
+          );
+
+    Widget? trailing;
+    if (metric.kind == TrackerMetricKind.yesNo && entries != null) {
+      final done = isDoneToday(entries);
+      trailing = IconButton(
+        icon: Icon(
+          done ? Icons.check_circle : Icons.radio_button_unchecked,
+          color: done ? colorScheme.primary : null,
+        ),
+        iconSize: 28,
+        tooltip: done ? 'Done today — tap to undo' : 'Mark done today',
+        onPressed: () => ref
+            .read(trackerEntriesProvider(metric.id).notifier)
+            .setDone(DateTime.now(), !done),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -240,40 +138,15 @@ class _MetricCard extends ConsumerWidget {
               builder: (_) => TrackerMetricScreen(metric: metric),
             ),
           ),
-          onLongPress: () => _editMetric(context, ref),
+          onLongPress: () => editTrackerMetric(context, ref, metric),
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: asyncEntries.when(
-              loading: () => _MetricCardContent(
-                metricName: metric.name,
-                stats: null,
-                dateStyle: dateStyle,
-                formatStatValue: _formatStatValue,
-                formatLastLogged: _formatLastLogged,
-                theme: theme,
-                colorScheme: colorScheme,
-              ),
-              error: (_, _) => _MetricCardContent(
-                metricName: metric.name,
-                stats: null,
-                dateStyle: dateStyle,
-                formatStatValue: _formatStatValue,
-                formatLastLogged: _formatLastLogged,
-                theme: theme,
-                colorScheme: colorScheme,
-              ),
-              data: (entries) => _MetricCardContent(
-                metricName: metric.name,
-                stats: buildTrackerOverviewStats(
-                  entries: entries,
-                  now: DateTime.now(),
-                ),
-                dateStyle: dateStyle,
-                formatStatValue: _formatStatValue,
-                formatLastLogged: _formatLastLogged,
-                theme: theme,
-                colorScheme: colorScheme,
-              ),
+            child: _MetricCardContent(
+              metricName: metric.name,
+              stats: stats,
+              trailing: trailing,
+              theme: theme,
+              colorScheme: colorScheme,
             ),
           ),
         ),
@@ -284,30 +157,18 @@ class _MetricCard extends ConsumerWidget {
 
 class _MetricCardContent extends StatelessWidget {
   final String metricName;
-  final TrackerOverviewStats? stats;
-  final DateFormatStyle dateStyle;
-  final String Function(double value) formatStatValue;
-  final String Function(DateTime? date, DateFormatStyle dateStyle)
-  formatLastLogged;
+  final List<TrackerStat>? stats;
+  final Widget? trailing;
   final ThemeData theme;
   final ColorScheme colorScheme;
 
   const _MetricCardContent({
     required this.metricName,
     required this.stats,
-    required this.dateStyle,
-    required this.formatStatValue,
-    required this.formatLastLogged,
+    required this.trailing,
     required this.theme,
     required this.colorScheme,
   });
-
-  String _lastLoggedText(TrackerOverviewStats values) {
-    final date = formatLastLogged(values.lastLoggedAt, dateStyle);
-    final total = values.lastLoggedDayTotal;
-    if (values.lastLoggedAt == null || total == null) return date;
-    return '$date (${formatStatValue(total)})';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -316,68 +177,43 @@ class _MetricCardContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          metricName,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                metricName,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            if (trailing != null)
+              SizedBox(height: 28, child: Center(child: trailing)),
+          ],
         ),
         const SizedBox(height: 12),
         TrackerMetricStatsGrid(
           children: [
-            _TrackerStatBlock(
-              label: 'Last logged',
-              value: values == null ? '...' : _lastLoggedText(values),
-              theme: theme,
-              colorScheme: colorScheme,
-            ),
-            _TrackerStatBlock(
-              label: 'Last 7 days',
-              value: values == null
-                  ? '...'
-                  : formatStatValue(values.lastSevenDaysTotal),
-              theme: theme,
-              colorScheme: colorScheme,
-            ),
-            _TrackerStatBlock(
-              label: _currentMonthLabel(),
-              value: values == null
-                  ? '...'
-                  : formatStatValue(values.currentMonthTotal),
-              theme: theme,
-              colorScheme: colorScheme,
-            ),
-            _TrackerStatBlock(
-              label: '30d avg',
-              value: values == null
-                  ? '...'
-                  : formatStatValue(values.thirtyDayAverage),
-              theme: theme,
-              colorScheme: colorScheme,
-            ),
+            if (values == null)
+              for (var i = 0; i < 4; i++)
+                _TrackerStatBlock(
+                  label: '',
+                  value: '...',
+                  theme: theme,
+                  colorScheme: colorScheme,
+                )
+            else
+              for (final stat in values)
+                _TrackerStatBlock(
+                  label: stat.label,
+                  value: stat.value,
+                  theme: theme,
+                  colorScheme: colorScheme,
+                ),
           ],
         ),
       ],
     );
-  }
-
-  String _currentMonthLabel() {
-    final now = DateTime.now();
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    return '${months[now.month - 1]} ${now.year}';
   }
 }
 

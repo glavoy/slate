@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/quill_delta.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Adds `https://` to a bare address like "example.com", so links typed or
@@ -70,15 +72,138 @@ bool deleteExpandedQuillSelection(QuillController controller) {
   return true;
 }
 
+/// Markdown-style list shortcut: typing a space right after a lone "-" at
+/// the start of a plain line turns the line into a bullet list item and
+/// removes the "-". Returns the line's start offset when it converted it,
+/// otherwise null.
+///
+/// Works from inside `onReplaceText`, so it covers physical keyboards and
+/// mobile on-screen keyboards alike (flutter_quill's own space shortcuts only
+/// see hardware key events).
+int? applyBulletShortcut(
+  QuillController controller,
+  int index,
+  int length,
+  Object? replacement,
+) {
+  if (replacement != ' ' || length != 0 || index < 1) return null;
+  final child = controller.document.queryChild(index);
+  final line = child.node;
+  if (line is! Line || child.offset != 1) return null;
+  if (!line.toPlainText().startsWith('-')) return null;
+  // Leave existing list items (and checkboxes) alone.
+  if (line.style.attributes.containsKey(Attribute.list.key)) return null;
+
+  final lineStart = index - 1;
+  controller.replaceText(
+    lineStart,
+    1,
+    '',
+    TextSelection.collapsed(offset: lineStart),
+  );
+  controller.formatText(lineStart, 0, Attribute.ul);
+  return lineStart;
+}
+
+/// Lets Backspace immediately after an auto-bullet undo it into a plain "- ".
+///
+/// Backspace on a fresh, empty bullet reaches the document in one of two
+/// ways depending on the line: on the first line it just removes the list
+/// style; on a later line it also deletes the line break before it, merging
+/// into the previous line. Either way, if it is the very next document
+/// change, the bullet line is rebuilt as literal "- " text (restoring the
+/// previous line exactly), with the caret after the space. Any other edit
+/// first makes it an ordinary bullet.
+class _BulletShortcutUndo {
+  _BulletShortcutUndo(this.controller) {
+    controller.addListener(_onChanged);
+  }
+
+  final QuillController controller;
+  Delta? _bullet;
+  int _lineStart = 0;
+
+  void armed(int lineStart) {
+    _lineStart = lineStart;
+    _bullet = controller.document.toDelta();
+  }
+
+  void _onChanged() {
+    final bullet = _bullet;
+    if (bullet == null) return;
+    final now = controller.document.toDelta();
+    if (now == bullet) return; // A selection change; keep waiting.
+    _bullet = null;
+
+    final lineStart = _lineStart;
+    final removedStyle = Delta()
+      ..retain(lineStart)
+      ..retain(1, {Attribute.list.key: null});
+    final mergedUp = lineStart == 0
+        ? null
+        : (Delta()
+            ..retain(lineStart - 1)
+            ..delete(1)
+            ..retain(1, {Attribute.list.key: null}));
+    final Delta backspace;
+    if (now == bullet.compose(removedStyle)) {
+      backspace = removedStyle;
+    } else if (mergedUp != null && now == bullet.compose(mergedUp)) {
+      backspace = mergedUp;
+    } else {
+      return; // Some other edit: it stays an ordinary bullet.
+    }
+
+    // Undo the Backspace exactly (restoring the previous line, styles and
+    // all), then make the line plain text starting with "- ".
+    final change = backspace
+        .invert(bullet)
+        .compose(
+          Delta()
+            ..retain(lineStart)
+            ..insert('- ')
+            ..retain(1, {Attribute.list.key: null}),
+        );
+    // Apply after the editor finishes handling the key press.
+    scheduleMicrotask(() {
+      if (controller.document.toDelta() != now) return;
+      controller.compose(
+        change,
+        TextSelection.collapsed(offset: lineStart + 2),
+        ChangeSource.local,
+      );
+      // compose() only shifts the existing caret; put it after the "- ".
+      controller.updateSelection(
+        TextSelection.collapsed(offset: lineStart + 2),
+        ChangeSource.local,
+      );
+    });
+  }
+}
+
 QuillController createSelectionSafeQuillController({
   Document? document,
   TextSelection selection = const TextSelection.collapsed(offset: 0),
+  bool bulletShortcut = false,
 }) {
   late final QuillController controller;
+  late final _BulletShortcutUndo bulletUndo;
   controller = QuillController(
     document: document ?? Document(),
     selection: selection,
     onReplaceText: (index, length, replacement) {
+      if (bulletShortcut) {
+        final lineStart = applyBulletShortcut(
+          controller,
+          index,
+          length,
+          replacement,
+        );
+        if (lineStart != null) {
+          bulletUndo.armed(lineStart);
+          return false;
+        }
+      }
       final currentSelection = controller.selection;
       final isSelectionDelete =
           replacement is String &&
@@ -98,6 +223,7 @@ QuillController createSelectionSafeQuillController({
       return false;
     },
   );
+  if (bulletShortcut) bulletUndo = _BulletShortcutUndo(controller);
   return controller;
 }
 

@@ -36,7 +36,7 @@ class _SimpleListSectionState extends ConsumerState<SimpleListSection> {
   @override
   void initState() {
     super.initState();
-    _quill = createSelectionSafeQuillController();
+    _quill = createSelectionSafeQuillController(bulletShortcut: true);
     _deleteOverrides = {
       DeleteCharacterIntent: SelectionSafeDeleteAction<DeleteCharacterIntent>(
         _quill,

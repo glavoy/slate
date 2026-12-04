@@ -1,17 +1,52 @@
 import '../models/tracker_entry.dart';
+import '../models/tracker_metric.dart';
 
 enum TrackerChartPeriod { daily, weekly, monthly, yearly }
+
+/// How entries in one chart bucket (day, week, month, year) combine.
+enum TrackerChartMode {
+  /// Add values up; empty buckets are zero (water, steps).
+  sum,
+
+  /// Average each series; empty buckets have no value (weight, BP).
+  average,
+
+  /// Count the distinct days with an entry (yes/no habits).
+  daysDone,
+}
+
+TrackerChartMode trackerChartModeFor(TrackerMetric metric) =>
+    switch (metric.kind) {
+      TrackerMetricKind.yesNo => TrackerChartMode.daysDone,
+      TrackerMetricKind.multi => TrackerChartMode.average,
+      TrackerMetricKind.number =>
+        metric.aggregation == TrackerAggregation.average
+            ? TrackerChartMode.average
+            : TrackerChartMode.sum,
+    };
 
 class TrackerChartPoint {
   final DateTime start;
   final DateTime end;
-  final double value;
+
+  /// One value per series (one series unless the metric is multi-number).
+  /// Null where a bucket has no data to average.
+  final List<double?> values;
+
+  /// How many entries fell in this bucket.
+  final int entryCount;
 
   const TrackerChartPoint({
     required this.start,
     required this.end,
-    required this.value,
+    required this.values,
+    this.entryCount = 0,
   });
+
+  /// The first series' value, with no data as zero.
+  double get value => values.first ?? 0;
+
+  bool get hasData => entryCount > 0;
 }
 
 List<TrackerChartPoint> buildTrackerChartPoints({
@@ -19,6 +54,8 @@ List<TrackerChartPoint> buildTrackerChartPoints({
   required DateTime startDate,
   required DateTime endDate,
   required TrackerChartPeriod period,
+  TrackerChartMode mode = TrackerChartMode.sum,
+  int seriesCount = 1,
 }) {
   final normalizedStart = _dateOnly(startDate);
   final normalizedEnd = _dateOnly(endDate);
@@ -36,7 +73,9 @@ List<TrackerChartPoint> buildTrackerChartPoints({
     cursor = _nextBucketStart(cursor, period);
   }
 
-  final totals = <DateTime, double>{for (final start in bucketStarts) start: 0};
+  final buckets = <DateTime, _Bucket>{
+    for (final start in bucketStarts) start: _Bucket(seriesCount),
+  };
 
   for (final entry in entries) {
     final recorded = _dateOnly(entry.recordedAt);
@@ -44,8 +83,17 @@ List<TrackerChartPoint> buildTrackerChartPoints({
       continue;
     }
 
-    final bucket = _bucketStart(recorded, period);
-    totals[bucket] = (totals[bucket] ?? 0) + entry.value;
+    final bucket = buckets[_bucketStart(recorded, period)];
+    if (bucket == null) continue;
+    bucket.entryCount++;
+    bucket.days.add(recorded);
+    final values = entry.valuesFor(seriesCount);
+    for (var i = 0; i < seriesCount; i++) {
+      final v = values[i];
+      if (v == null) continue;
+      bucket.sums[i] += v;
+      bucket.counts[i]++;
+    }
   }
 
   return bucketStarts.map((start) {
@@ -53,12 +101,33 @@ List<TrackerChartPoint> buildTrackerChartPoints({
       start,
       period,
     ).subtract(const Duration(days: 1));
+    final bucket = buckets[start]!;
+    final List<double?> values = switch (mode) {
+      TrackerChartMode.sum => bucket.sums,
+      TrackerChartMode.average => [
+        for (var i = 0; i < seriesCount; i++)
+          bucket.counts[i] == 0 ? null : bucket.sums[i] / bucket.counts[i],
+      ],
+      TrackerChartMode.daysDone => [bucket.days.length.toDouble()],
+    };
     return TrackerChartPoint(
       start: start.isBefore(rangeStart) ? rangeStart : start,
       end: naturalEnd.isAfter(rangeEnd) ? rangeEnd : naturalEnd,
-      value: totals[start] ?? 0,
+      values: values,
+      entryCount: bucket.entryCount,
     );
   }).toList();
+}
+
+class _Bucket {
+  _Bucket(int seriesCount)
+    : sums = List.filled(seriesCount, 0),
+      counts = List.filled(seriesCount, 0);
+
+  final List<double> sums;
+  final List<int> counts;
+  final days = <DateTime>{};
+  int entryCount = 0;
 }
 
 DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);

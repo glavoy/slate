@@ -43,7 +43,12 @@ app is written to `build/macos/Build/Products/Release/slate.app`.
 - A single running rich-text checklist, separate from Tasks — a scratchpad-style list for quick items rather than dated tasks.
 
 ### Tracker
-- Define custom metrics (name + optional unit), log values, and view stats (including the last logged day and amount) and a scrollable bar/line chart of recent history.
+- Three kinds of metric, chosen when it is created:
+  - **Number** — one value per entry (water, steps, weight). Each metric either **sums** its entries (totals per day) or **averages** them (gaps on days with no entry rather than zero).
+  - **Yes/No** — a daily habit: tap the circle on its tile to mark today done. Stats show days done this week and month, and the current streak.
+  - **Multiple numbers** — several named values per entry, e.g. blood pressure (systolic / diastolic / pulse). Charts draw one line per field; stats show the latest reading and 7- and 30-day averages.
+- Presets for Blood pressure, Weight and a daily habit fill in the new-metric form. Name, unit, field names and Sum/Average can be edited later; the kind cannot.
+- Log values with a date (and optional time and note), view per-kind stats on each tile, and a scrollable bar/line chart by day, week, month or year. Export a metric's entries as CSV.
 - Can be hidden from the navigation in Settings if unused.
 
 ### Settings

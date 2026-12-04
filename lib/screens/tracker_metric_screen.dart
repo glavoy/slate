@@ -14,9 +14,12 @@ import '../models/tracker_entry.dart';
 import '../models/tracker_metric.dart';
 import '../providers/settings_providers.dart';
 import '../providers/tracker_providers.dart';
+import '../services/data_export.dart' show buildTrackerCsv;
 import '../utils/tracker_chart_utils.dart';
+import '../utils/tracker_tile_stats.dart';
 import '../utils/date_utils.dart' as du;
 import '../widgets/tracker_entry_date_picker.dart';
+import '../widgets/tracker_metric_dialog.dart';
 
 class TrackerMetricScreen extends ConsumerStatefulWidget {
   final TrackerMetric metric;
@@ -28,9 +31,20 @@ class TrackerMetricScreen extends ConsumerStatefulWidget {
 }
 
 class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
-  TrackerMetric get metric => widget.metric;
+  /// The live metric, so edits (name, unit, fields, Sum/Average) show
+  /// straight away. Falls back to the one this screen was opened with.
+  TrackerMetric get metric {
+    final metrics = ref.read(trackerMetricsProvider).value;
+    if (metrics == null) return widget.metric;
+    for (final m in metrics) {
+      if (m.id == widget.metric.id) return m;
+    }
+    return widget.metric;
+  }
 
-  TrackerChartType _chartType = TrackerChartType.bar;
+  TrackerChartMode get _chartMode => trackerChartModeFor(metric);
+
+  late TrackerChartType _chartType;
   TrackerChartPeriod _chartPeriod = TrackerChartPeriod.daily;
   late DateTime _chartStartDate;
   late DateTime _chartEndDate;
@@ -39,15 +53,16 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
   @override
   void initState() {
     super.initState();
+    // Averages (weight, BP) read best as lines; totals and habits as bars.
+    _chartType = trackerChartModeFor(widget.metric) == TrackerChartMode.average
+        ? TrackerChartType.line
+        : TrackerChartType.bar;
     final today = DateTime.now();
     _chartEndDate = DateTime(today.year, today.month, today.day);
     _chartStartDate = _chartEndDate.subtract(const Duration(days: 29));
   }
 
-  String _formatValue(double v) {
-    if (v == v.roundToDouble()) return v.toInt().toString();
-    return v.toStringAsFixed(2);
-  }
+  String _formatValue(double v) => formatTrackerNumber(v);
 
   String _formatDate(DateTime date, DateFormatStyle dateStyle) =>
       du.formatDateAs(date, dateStyle);
@@ -132,9 +147,18 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
     BuildContext context, {
     TrackerEntry? existing,
   }) async {
-    final valueController = TextEditingController(
-      text: existing != null ? _formatValue(existing.value) : '',
-    );
+    final metric = this.metric;
+    final isYesNo = metric.kind == TrackerMetricKind.yesNo;
+    final fieldCount = isYesNo ? 0 : metric.seriesCount;
+    final existingValues = existing?.valuesFor(fieldCount) ?? const [];
+    final valueControllers = [
+      for (var i = 0; i < fieldCount; i++)
+        TextEditingController(
+          text: i < existingValues.length && existingValues[i] != null
+              ? _formatValue(existingValues[i]!)
+              : '',
+        ),
+    ];
     final noteController = TextEditingController(text: existing?.note ?? '');
     final formKey = GlobalKey<FormState>();
 
@@ -159,86 +183,107 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
           final dateStyle = ref.read(dateFormatNotifierProvider);
 
           return AlertDialog(
-            title: Text(existing != null ? 'Edit entry' : 'Log ${metric.name}'),
-            content: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFormField(
-                    controller: valueController,
-                    autofocus: existing == null,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-]')),
-                    ],
-                    decoration: InputDecoration(
-                      labelText: 'Value',
-                      suffixText: metric.unit,
-                    ),
-                    validator: (v) {
-                      if ((v ?? '').isEmpty) return 'Required';
-                      if (double.tryParse(v!) == null) return 'Not a number';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TrackerEntryDatePicker(
-                    selectedDate: selectedDate,
-                    today: DateTime(now.year, now.month, now.day),
-                    dateStyle: dateStyle,
-                    onDateChanged: (date) =>
-                        setState(() => selectedDate = date),
-                  ),
-                  const SizedBox(height: 4),
-                  // Time toggle
-                  Row(
-                    children: [
-                      Text(
-                        'Add time',
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                      Switch(
-                        value: selectedTime != null,
-                        onChanged: (on) async {
-                          if (on) {
-                            final picked = await showTimePicker(
-                              context: ctx,
-                              initialTime: TimeOfDay.now(),
-                            );
-                            setState(() => selectedTime = picked);
-                          } else {
-                            setState(() => selectedTime = null);
-                          }
+            title: Text(
+              existing != null
+                  ? 'Edit entry'
+                  : isYesNo
+                  ? '${metric.name}: mark a day done'
+                  : 'Log ${metric.name}',
+            ),
+            // Value fields match the date control's width; scrollable so
+            // a three-field entry still fits on a small phone.
+            scrollable: true,
+            content: SizedBox(
+              width: trackerEntryDateControlWidth,
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < fieldCount; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      TextFormField(
+                        controller: valueControllers[i],
+                        autofocus: existing == null && i == 0,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
+                        ),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'[0-9.\-]'),
+                          ),
+                        ],
+                        decoration: InputDecoration(
+                          labelText: metric.kind == TrackerMetricKind.multi
+                              ? '${metric.fieldNames[i]}${i == 0 ? '' : ' (optional)'}'
+                              : 'Value',
+                          suffixText: metric.unit,
+                        ),
+                        validator: (v) {
+                          if ((v ?? '').isEmpty)
+                            return i == 0 ? 'Required' : null;
+                          if (double.tryParse(v!) == null)
+                            return 'Not a number';
+                          return null;
                         },
                       ),
-                      if (selectedTime != null)
-                        TextButton(
-                          onPressed: () async {
-                            final picked = await showTimePicker(
-                              context: ctx,
-                              initialTime: selectedTime!,
-                            );
-                            if (picked != null) {
+                    ],
+                    if (fieldCount > 0) const SizedBox(height: 12),
+                    TrackerEntryDatePicker(
+                      selectedDate: selectedDate,
+                      today: DateTime(now.year, now.month, now.day),
+                      dateStyle: dateStyle,
+                      onDateChanged: (date) =>
+                          setState(() => selectedDate = date),
+                    ),
+                    const SizedBox(height: 4),
+                    // Time toggle
+                    Row(
+                      children: [
+                        Text(
+                          'Add time',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                        Switch(
+                          value: selectedTime != null,
+                          onChanged: (on) async {
+                            if (on) {
+                              final picked = await showTimePicker(
+                                context: ctx,
+                                initialTime: TimeOfDay.now(),
+                              );
                               setState(() => selectedTime = picked);
+                            } else {
+                              setState(() => selectedTime = null);
                             }
                           },
-                          child: Text(selectedTime!.format(ctx)),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  TextFormField(
-                    controller: noteController,
-                    decoration: const InputDecoration(
-                      labelText: 'Note (optional)',
+                        if (selectedTime != null)
+                          TextButton(
+                            onPressed: () async {
+                              final picked = await showTimePicker(
+                                context: ctx,
+                                initialTime: selectedTime!,
+                              );
+                              if (picked != null) {
+                                setState(() => selectedTime = picked);
+                              }
+                            },
+                            child: Text(selectedTime!.format(ctx)),
+                          ),
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    TextFormField(
+                      controller: noteController,
+                      decoration: const InputDecoration(
+                        labelText: 'Note (optional)',
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -277,7 +322,12 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
               selectedTime!.hour,
               selectedTime!.minute,
             );
-      final value = double.parse(valueController.text);
+      final values = [
+        for (final c in valueControllers)
+          c.text.isEmpty ? null : double.parse(c.text),
+      ];
+      final value = isYesNo ? 1.0 : values.first!;
+      final extraValues = values.skip(1).toList();
       final note = noteController.text.trim().isEmpty
           ? null
           : noteController.text.trim();
@@ -287,12 +337,18 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
         await notifier.editEntry(
           existing.id,
           value: value,
+          extraValues: extraValues,
           note: note,
           clearNote: note == null && existing.note != null,
           recordedAt: recordedAt,
         );
       } else {
-        await notifier.add(value: value, note: note, recordedAt: recordedAt);
+        await notifier.add(
+          value: value,
+          extraValues: extraValues,
+          note: note,
+          recordedAt: recordedAt,
+        );
       }
     }
   }
@@ -303,7 +359,9 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete entry?'),
         content: Text(
-          'Remove ${_formatValue(entry.value)}${metric.unit != null ? ' ${metric.unit}' : ''}?',
+          metric.kind == TrackerMetricKind.yesNo
+              ? 'Remove the entry for ${_formatRecorded(entry.recordedAt, ref.read(dateFormatNotifierProvider))}?'
+              : 'Remove ${formatTrackerEntry(metric, entry)}?',
         ),
         actions: [
           TextButton(
@@ -352,82 +410,13 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
     }
   }
 
-  Future<void> _editMetric(BuildContext context) async {
-    final nameController = TextEditingController(text: metric.name);
-    final unitController = TextEditingController(text: metric.unit ?? '');
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit metric'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Name'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: unitController,
-                decoration: const InputDecoration(
-                  labelText: 'Unit (optional)',
-                  hintText: 'e.g. kg, count',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(ctx).pop(true);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    if (saved == true) {
-      final newUnit = unitController.text.trim().isEmpty
-          ? null
-          : unitController.text.trim();
-      await ref
-          .read(trackerMetricsProvider.notifier)
-          .editMetric(
-            metric.id,
-            name: nameController.text.trim(),
-            unit: newUnit,
-            clearUnit: newUnit == null && metric.unit != null,
-          );
-    }
-  }
-
   Future<void> _exportCsv(
     BuildContext context,
     List<TrackerEntry> entries,
   ) async {
-    final buffer = StringBuffer();
-    buffer.writeln('recorded_at,value,note');
-    for (final e in entries) {
-      final ts = e.recordedAt.toLocal().toIso8601String();
-      final val = _formatValue(e.value);
-      final note = (e.note ?? '').replaceAll('"', '""');
-      buffer.writeln('$ts,$val,"$note"');
-    }
-    final csvContent = buffer.toString();
+    final csvContent = buildTrackerCsv(metric.toJson(), [
+      for (final e in entries) e.toJson(),
+    ]);
     final safeName = metric.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
 
     if (Platform.isMacOS) {
@@ -458,8 +447,13 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    ref.watch(trackerMetricsProvider);
+    final metric = this.metric;
     final asyncEntries = ref.watch(trackerEntriesProvider(metric.id));
     final dateStyle = ref.watch(dateFormatNotifierProvider);
+    final seriesNames = metric.kind == TrackerMetricKind.multi
+        ? metric.fieldNames
+        : const <String>[];
 
     return Scaffold(
       appBar: AppBar(
@@ -478,7 +472,7 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             tooltip: 'Edit metric',
-            onPressed: () => _editMetric(context),
+            onPressed: () => editTrackerMetric(context, ref, metric),
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
@@ -496,6 +490,8 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
             startDate: _chartStartDate,
             endDate: _chartEndDate,
             period: _chartPeriod,
+            mode: _chartMode,
+            seriesCount: metric.seriesCount,
           );
 
           return Column(
@@ -506,7 +502,11 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
                   chartType: _chartType,
                   period: _chartPeriod,
                   points: chartPoints,
-                  unit: metric.unit,
+                  mode: _chartMode,
+                  seriesNames: seriesNames,
+                  unit: metric.kind == TrackerMetricKind.yesNo
+                      ? null
+                      : metric.unit,
                   startDate: _chartStartDate,
                   endDate: _chartEndDate,
                   formatValue: _formatValue,
@@ -527,7 +527,9 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
                 child: entries.isEmpty
                     ? Center(
                         child: Text(
-                          'No entries yet — tap + to log a value',
+                          metric.kind == TrackerMetricKind.yesNo
+                              ? 'Nothing logged yet — tap + to mark a day done'
+                              : 'No entries yet — tap + to log a value',
                           style: TextStyle(
                             color: colorScheme.onSurface.withValues(alpha: 0.5),
                           ),
@@ -539,8 +541,7 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
                           final e = entries[i];
                           return _TrackerEntryRow(
                             entry: e,
-                            unit: metric.unit,
-                            formatValue: _formatValue,
+                            valueText: formatTrackerEntry(metric, e),
                             formatRecorded: (date) =>
                                 _formatRecorded(date, dateStyle),
                             onEdit: () =>
@@ -556,6 +557,9 @@ class _TrackerMetricScreenState extends ConsumerState<TrackerMetricScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         heroTag: 'fab_tracker_metric',
+        tooltip: metric.kind == TrackerMetricKind.yesNo
+            ? 'Mark a day done'
+            : 'Log a value',
         onPressed: () => _showEntryDialog(context),
         child: const Icon(Icons.add),
       ),
@@ -572,16 +576,14 @@ class _ChartDateRange {
 
 class _TrackerEntryRow extends StatelessWidget {
   final TrackerEntry entry;
-  final String? unit;
-  final String Function(double value) formatValue;
+  final String valueText;
   final String Function(DateTime date) formatRecorded;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const _TrackerEntryRow({
     required this.entry,
-    required this.unit,
-    required this.formatValue,
+    required this.valueText,
     required this.formatRecorded,
     required this.onEdit,
     required this.onDelete,
@@ -591,9 +593,6 @@ class _TrackerEntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final valueText = unit == null
-        ? formatValue(entry.value)
-        : '${formatValue(entry.value)} $unit';
 
     return InkWell(
       onTap: onEdit,
@@ -680,6 +679,10 @@ class _TrackerChartPanel extends StatelessWidget {
   final TrackerChartType chartType;
   final TrackerChartPeriod period;
   final List<TrackerChartPoint> points;
+  final TrackerChartMode mode;
+
+  /// Field names of a multi-number metric; empty for one series.
+  final List<String> seriesNames;
   final String? unit;
   final DateTime startDate;
   final DateTime endDate;
@@ -696,6 +699,8 @@ class _TrackerChartPanel extends StatelessWidget {
     required this.chartType,
     required this.period,
     required this.points,
+    required this.mode,
+    required this.seriesNames,
     required this.unit,
     required this.startDate,
     required this.endDate,
@@ -713,7 +718,8 @@ class _TrackerChartPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final hasRangeValue = points.any((point) => point.value != 0);
+    final hasRangeValue = points.any((point) => point.hasData);
+    final colors = _seriesColors(colorScheme);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -788,8 +794,10 @@ class _TrackerChartPanel extends StatelessWidget {
                                           ? _TrackerLineChart(
                                               points: points,
                                               period: period,
+                                              mode: mode,
+                                              seriesNames: seriesNames,
                                               unit: unit,
-                                              color: colorScheme.primary,
+                                              colors: colors,
                                               labelColor:
                                                   colorScheme.onSurfaceVariant,
                                               gridColor: colorScheme
@@ -805,7 +813,9 @@ class _TrackerChartPanel extends StatelessWidget {
                                           : _TrackerBarChart(
                                               points: points,
                                               period: period,
-                                              color: colorScheme.primary,
+                                              mode: mode,
+                                              seriesNames: seriesNames,
+                                              colors: colors,
                                               labelColor:
                                                   colorScheme.onSurfaceVariant,
                                               gridColor: colorScheme
@@ -847,9 +857,37 @@ class _TrackerChartPanel extends StatelessWidget {
                           },
                         ),
                       ),
+                      if (seriesNames.length > 1) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 4,
+                          children: [
+                            for (var i = 0; i < seriesNames.length; i++)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: colors[i % colors.length],
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    seriesNames[i],
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 6),
                       Text(
-                        '${_periodLabel(period)} totals · ${formatDate(startDate)} to ${formatDate(endDate)}',
+                        '${_summaryLabel(period, mode)} · ${formatDate(startDate)} to ${formatDate(endDate)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -863,17 +901,21 @@ class _TrackerChartPanel extends StatelessWidget {
     );
   }
 
-  String _periodLabel(TrackerChartPeriod period) {
-    switch (period) {
-      case TrackerChartPeriod.daily:
-        return 'Daily';
-      case TrackerChartPeriod.weekly:
-        return 'Weekly';
-      case TrackerChartPeriod.monthly:
-        return 'Monthly';
-      case TrackerChartPeriod.yearly:
-        return 'Yearly';
-    }
+  String _summaryLabel(TrackerChartPeriod period, TrackerChartMode mode) {
+    final (adjective, noun) = switch (period) {
+      TrackerChartPeriod.daily => ('Daily', 'day'),
+      TrackerChartPeriod.weekly => ('Weekly', 'week'),
+      TrackerChartPeriod.monthly => ('Monthly', 'month'),
+      TrackerChartPeriod.yearly => ('Yearly', 'year'),
+    };
+    return switch (mode) {
+      TrackerChartMode.sum => '$adjective totals',
+      TrackerChartMode.average => '$adjective averages',
+      TrackerChartMode.daysDone =>
+        period == TrackerChartPeriod.daily
+            ? 'Days done'
+            : 'Days done per $noun',
+    };
   }
 }
 
@@ -1146,11 +1188,21 @@ class _ChartDateButton extends StatelessWidget {
   }
 }
 
+/// Distinct colours for a multi-number metric's series.
+List<Color> _seriesColors(ColorScheme scheme) => [
+  scheme.primary,
+  const Color(0xFFE8833A),
+  const Color(0xFF2E9E6E),
+  scheme.tertiary,
+];
+
 class _TrackerLineChart extends ConsumerWidget {
   final List<TrackerChartPoint> points;
   final TrackerChartPeriod period;
+  final TrackerChartMode mode;
+  final List<String> seriesNames;
   final String? unit;
-  final Color color;
+  final List<Color> colors;
   final Color labelColor;
   final Color gridColor;
   final Color tooltipColor;
@@ -1161,8 +1213,10 @@ class _TrackerLineChart extends ConsumerWidget {
   const _TrackerLineChart({
     required this.points,
     required this.period,
+    required this.mode,
+    required this.seriesNames,
     required this.unit,
-    required this.color,
+    required this.colors,
     required this.labelColor,
     required this.gridColor,
     required this.tooltipColor,
@@ -1174,22 +1228,24 @@ class _TrackerLineChart extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dateStyle = ref.watch(dateFormatNotifierProvider);
-    final maxY = _chartMaxY(points);
-    final yInterval = _niceInterval(maxY);
-    final spots = [
-      for (var i = 0; i < points.length; i++)
-        FlSpot(i.toDouble(), points[i].value),
-    ];
+    // Averages (weight, BP) zoom to their range; totals start at zero.
+    final bounds = _chartBounds(
+      points,
+      zeroBased: mode != TrackerChartMode.average,
+    );
+    final seriesCount = points.isEmpty ? 1 : points.first.values.length;
+    final single = seriesCount == 1;
+    final unitSuffix = unit != null ? ' $unit' : '';
 
     return LineChart(
       LineChartData(
         minX: 0,
         maxX: (points.length - 1).clamp(0, points.length).toDouble(),
-        minY: 0,
-        maxY: maxY,
+        minY: bounds.minY,
+        maxY: bounds.maxY,
         gridData: FlGridData(
           drawVerticalLine: false,
-          horizontalInterval: yInterval,
+          horizontalInterval: bounds.interval,
           getDrawingHorizontalLine: (_) =>
               FlLine(color: gridColor, strokeWidth: 1),
         ),
@@ -1204,8 +1260,9 @@ class _TrackerLineChart extends ConsumerWidget {
           points: points,
           period: period,
           labelColor: labelColor,
-          maxY: maxY,
-          yInterval: yInterval,
+          minY: bounds.minY,
+          maxY: bounds.maxY,
+          yInterval: bounds.interval,
           dateStyle: dateStyle,
         ),
         lineTouchData: LineTouchData(
@@ -1213,28 +1270,53 @@ class _TrackerLineChart extends ConsumerWidget {
             getTooltipColor: (_) => tooltipColor,
             fitInsideHorizontally: true,
             fitInsideVertically: true,
-            getTooltipItems: (spots) => spots.map((spot) {
-              final point = points[spot.x.round()];
-              return LineTooltipItem(
-                '${_pointLabel(point, period, formatDate)}\n${formatValue(point.value)}${unit != null ? ' $unit' : ''}',
-                TextStyle(color: tooltipTextColor, fontWeight: FontWeight.w600),
-              );
-            }).toList(),
+            getTooltipItems: (spots) {
+              // The date heads the first (lowest series) line only.
+              final firstBar = spots.isEmpty
+                  ? -1
+                  : spots.map((s) => s.barIndex).reduce(math.min);
+              return spots.map((spot) {
+                final point = points[spot.x.round()];
+                final value = formatValue(spot.y);
+                final line = single
+                    ? '$value$unitSuffix'
+                    : '${seriesNames[spot.barIndex]}: $value';
+                final header = spot.barIndex == firstBar
+                    ? '${_pointLabel(point, period, formatDate)}\n'
+                    : '';
+                return LineTooltipItem(
+                  '$header$line',
+                  TextStyle(
+                    color: tooltipTextColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                );
+              }).toList();
+            },
           ),
         ),
         lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            isCurved: false,
-            preventCurveOverShooting: true,
-            color: color,
-            barWidth: 3,
-            belowBarData: BarAreaData(
-              show: true,
-              color: color.withValues(alpha: 0.12),
+          for (var s = 0; s < seriesCount; s++)
+            LineChartBarData(
+              spots: [
+                for (var i = 0; i < points.length; i++)
+                  points[i].values[s] == null
+                      ? FlSpot.nullSpot
+                      : FlSpot(i.toDouble(), points[i].values[s]!),
+              ],
+              isCurved: false,
+              preventCurveOverShooting: true,
+              color: colors[s % colors.length],
+              barWidth: single ? 3 : 2.5,
+              belowBarData: BarAreaData(
+                show: single && mode != TrackerChartMode.average,
+                color: colors[s % colors.length].withValues(alpha: 0.12),
+              ),
+              // With gaps, a lone reading is only visible as a dot.
+              dotData: FlDotData(
+                show: points.length <= 16 || mode == TrackerChartMode.average,
+              ),
             ),
-            dotData: FlDotData(show: points.length <= 16),
-          ),
         ],
       ),
     );
@@ -1244,7 +1326,9 @@ class _TrackerLineChart extends ConsumerWidget {
 class _TrackerBarChart extends ConsumerWidget {
   final List<TrackerChartPoint> points;
   final TrackerChartPeriod period;
-  final Color color;
+  final TrackerChartMode mode;
+  final List<String> seriesNames;
+  final List<Color> colors;
   final Color labelColor;
   final Color gridColor;
   final String Function(double value) formatValue;
@@ -1253,7 +1337,9 @@ class _TrackerBarChart extends ConsumerWidget {
   const _TrackerBarChart({
     required this.points,
     required this.period,
-    required this.color,
+    required this.mode,
+    required this.seriesNames,
+    required this.colors,
     required this.labelColor,
     required this.gridColor,
     required this.formatValue,
@@ -1263,19 +1349,27 @@ class _TrackerBarChart extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dateStyle = ref.watch(dateFormatNotifierProvider);
-    final maxY = _chartMaxY(points);
-    final yInterval = _niceInterval(maxY);
-    final barWidth = _barWidth(points.length);
-    final showTopLabels = points.length <= 40;
+    final bounds = _chartBounds(points, zeroBased: true);
+    final seriesCount = points.isEmpty ? 1 : points.first.values.length;
+    final single = seriesCount == 1;
+    final barWidth = single
+        ? _barWidth(points.length)
+        : math.max(3.0, _barWidth(points.length) * 0.6);
+    // A daily yes/no bar is always 1, so a label adds nothing.
+    final showTopLabels =
+        single &&
+        points.length <= 40 &&
+        !(mode == TrackerChartMode.daysDone &&
+            period == TrackerChartPeriod.daily);
 
     return BarChart(
       BarChartData(
         minY: 0,
-        maxY: maxY,
+        maxY: bounds.maxY,
         alignment: BarChartAlignment.spaceEvenly,
         gridData: FlGridData(
           drawVerticalLine: false,
-          horizontalInterval: yInterval,
+          horizontalInterval: bounds.interval,
           getDrawingHorizontalLine: (_) =>
               FlLine(color: gridColor, strokeWidth: 1),
         ),
@@ -1290,12 +1384,16 @@ class _TrackerBarChart extends ConsumerWidget {
           points: points,
           period: period,
           labelColor: labelColor,
-          maxY: maxY,
-          yInterval: yInterval,
+          minY: 0,
+          maxY: bounds.maxY,
+          yInterval: bounds.interval,
           dateStyle: dateStyle,
-          topLabelGetter: (index) => showTopLabels && points[index].value > 0
-              ? formatValue(points[index].value)
-              : '',
+          topLabelGetter: showTopLabels
+              ? (index) {
+                  final v = points[index].values.first;
+                  return v != null && v > 0 ? formatValue(v) : '';
+                }
+              : null,
         ),
         barTouchData: BarTouchData(
           touchTooltipData: BarTouchTooltipData(
@@ -1309,12 +1407,14 @@ class _TrackerBarChart extends ConsumerWidget {
             fitInsideVertically: true,
             getTooltipItem: (group, groupIndex, rod, rodIndex) {
               if (group.x < 0 || group.x >= points.length) return null;
-              final point = points[group.x];
-              if (point.value <= 0) return null;
+              final values = points[group.x].values;
+              if (rodIndex >= values.length) return null;
+              final v = values[rodIndex];
+              if (v == null || v <= 0) return null;
               return BarTooltipItem(
-                formatValue(point.value),
+                formatValue(v),
                 TextStyle(
-                  color: labelColor,
+                  color: single ? labelColor : colors[rodIndex % colors.length],
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1326,16 +1426,18 @@ class _TrackerBarChart extends ConsumerWidget {
           for (var i = 0; i < points.length; i++)
             BarChartGroupData(
               x: i,
+              barsSpace: 1,
               showingTooltipIndicators: const [],
               barRods: [
-                BarChartRodData(
-                  toY: points[i].value,
-                  width: barWidth,
-                  color: color,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(4),
+                for (var s = 0; s < seriesCount; s++)
+                  BarChartRodData(
+                    toY: points[i].values[s] ?? 0,
+                    width: barWidth,
+                    color: colors[s % colors.length],
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(4),
+                    ),
                   ),
-                ),
               ],
             ),
         ],
@@ -1348,6 +1450,7 @@ FlTitlesData _titlesData({
   required List<TrackerChartPoint> points,
   required TrackerChartPeriod period,
   required Color labelColor,
+  required double minY,
   required double maxY,
   required double yInterval,
   required DateFormatStyle dateStyle,
@@ -1402,10 +1505,10 @@ FlTitlesData _titlesData({
         reservedSize: 48,
         interval: yInterval,
         getTitlesWidget: (value, meta) {
-          if (value == 0 || value > maxY) {
+          if (value == 0 || value < minY || value > maxY) {
             return const SizedBox.shrink();
           }
-          return Text(value.round().toString(), style: labelStyle);
+          return Text(formatTrackerNumber(value), style: labelStyle);
         },
       ),
     ),
@@ -1475,11 +1578,31 @@ class _RotatedAxisLabel extends StatelessWidget {
   }
 }
 
-double _chartMaxY(List<TrackerChartPoint> points) {
-  final maxValue = points.fold<double>(0, (m, p) => p.value > m ? p.value : m);
-  if (maxValue <= 0) return 5;
-  final interval = _niceInterval(maxValue * 1.1);
-  return ((maxValue * 1.1) / interval).ceil() * interval;
+/// Y-axis range and grid step. [zeroBased] charts start at 0; otherwise
+/// the axis hugs the data, so weight 80→81 isn't a flat line.
+({double minY, double maxY, double interval}) _chartBounds(
+  List<TrackerChartPoint> points, {
+  required bool zeroBased,
+}) {
+  final values = points.expand((p) => p.values).whereType<double>().toList();
+  if (values.isEmpty) return (minY: 0, maxY: 5, interval: 1);
+  final hi = values.reduce(math.max);
+  final lo = values.reduce(math.min);
+  if (zeroBased || lo <= 0) {
+    if (hi <= 0) return (minY: 0, maxY: 5, interval: 1);
+    final interval = _niceInterval(hi * 1.1);
+    return (
+      minY: 0,
+      maxY: ((hi * 1.1) / interval).ceil() * interval,
+      interval: interval,
+    );
+  }
+  final span = math.max(hi - lo, math.max(hi * 0.05, 1.0));
+  final interval = _niceInterval(span * 1.2);
+  final minY = math.max(0.0, ((lo - span * 0.1) / interval).floor() * interval);
+  var maxY = ((hi + span * 0.1) / interval).ceil() * interval;
+  if (maxY <= minY) maxY = minY + interval;
+  return (minY: minY, maxY: maxY, interval: interval);
 }
 
 // Returns a "nice" grid interval for a given data range (targeting ~5 steps).

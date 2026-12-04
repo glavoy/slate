@@ -122,6 +122,9 @@ class LocalDatabase {
         user_id TEXT NOT NULL,
         name TEXT NOT NULL,
         unit TEXT,
+        kind TEXT NOT NULL DEFAULT 'number',
+        field_names TEXT NOT NULL DEFAULT '[]',
+        aggregation TEXT NOT NULL DEFAULT 'sum',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         sync_deleted_at TEXT,
@@ -141,6 +144,7 @@ class LocalDatabase {
         value REAL NOT NULL,
         recorded_at TEXT NOT NULL,
         note TEXT,
+        extra_values TEXT NOT NULL DEFAULT '[]',
         updated_at TEXT NOT NULL,
         sync_deleted_at TEXT,
         sync_status TEXT NOT NULL DEFAULT 'synced',
@@ -225,6 +229,28 @@ class LocalDatabase {
         .toSet();
     if (!noteColumns.contains('tags')) {
       execute("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
+    }
+    // Tracker metric kinds. Server defaults match these (every existing
+    // metric is number + sum), so no re-pull is needed.
+    const trackerColumns = {
+      'tracker_metrics': {
+        'kind': "TEXT NOT NULL DEFAULT 'number'",
+        'field_names': "TEXT NOT NULL DEFAULT '[]'",
+        'aggregation': "TEXT NOT NULL DEFAULT 'sum'",
+      },
+      'tracker_entries': {'extra_values': "TEXT NOT NULL DEFAULT '[]'"},
+    };
+    for (final table in trackerColumns.entries) {
+      final existing = select('PRAGMA table_info(${table.key})')
+          .map((row) => row['name'] as String)
+          .toSet();
+      for (final column in table.value.entries) {
+        if (!existing.contains(column.key)) {
+          execute(
+            'ALTER TABLE ${table.key} ADD COLUMN ${column.key} ${column.value}',
+          );
+        }
+      }
     }
   }
 

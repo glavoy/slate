@@ -333,6 +333,49 @@ void main() {
     expect(laptop.note('n1')!['tags'], '["work","Ideas"]');
   });
 
+  test('tracker metric kinds and multi-number values round-trip', () async {
+    phone.local.execute(
+      '''
+      INSERT INTO tracker_metrics (
+        id, user_id, name, unit, kind, field_names, aggregation, created_at,
+        updated_at, sync_status, client_modified_at, pending_delete
+      ) VALUES ('m1', ?, 'Blood pressure', NULL, 'multi', ?, 'average', ?, ?,
+        'pending', ?, 0)
+      ''',
+      [_userId, '["Systolic","Diastolic","Pulse"]', t(0), t(0), t(0)],
+    );
+    phone.local.execute(
+      '''
+      INSERT INTO tracker_entries (
+        id, metric_id, user_id, value, extra_values, recorded_at, updated_at,
+        sync_status, client_modified_at, pending_delete
+      ) VALUES ('e1', 'm1', ?, 128, '[82,null]', ?, ?, 'pending', ?, 0)
+      ''',
+      [_userId, t(0), t(0), t(0)],
+    );
+    await phone.sync();
+
+    final server = remote.rows('tracker_metrics').single;
+    expect(server['kind'], 'multi');
+    expect(server['field_names'], '["Systolic","Diastolic","Pulse"]');
+    expect(remote.rows('tracker_entries').single['extra_values'], '[82,null]');
+
+    await laptop.sync();
+    final metric = laptop.local.selectOne(
+      'SELECT * FROM tracker_metrics WHERE id = ?',
+      ['m1'],
+    )!;
+    expect(metric['kind'], 'multi');
+    expect(metric['field_names'], '["Systolic","Diastolic","Pulse"]');
+    expect(metric['aggregation'], 'average');
+    final entry = laptop.local.selectOne(
+      'SELECT * FROM tracker_entries WHERE id = ?',
+      ['e1'],
+    )!;
+    expect(entry['value'], 128);
+    expect(entry['extra_values'], '[82,null]');
+  });
+
   test('a conflicted copy keeps the losing side\'s tags', () async {
     phone.createNote(id: 'n1', title: 'Plan', content: 'v1', clientTime: t(0));
     await phone.sync();

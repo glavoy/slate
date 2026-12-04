@@ -24,8 +24,20 @@ class TrackerMetrics extends _$TrackerMetrics {
     return _repo().fetchMetrics();
   }
 
-  Future<TrackerMetric> create({required String name, String? unit}) async {
-    final m = await _repo().createMetric(name: name, unit: unit);
+  Future<TrackerMetric> create({
+    required String name,
+    String? unit,
+    TrackerMetricKind kind = TrackerMetricKind.number,
+    List<String> fieldNames = const [],
+    TrackerAggregation aggregation = TrackerAggregation.sum,
+  }) async {
+    final m = await _repo().createMetric(
+      name: name,
+      unit: unit,
+      kind: kind,
+      fieldNames: fieldNames,
+      aggregation: aggregation,
+    );
     ref.invalidateSelf();
     return m;
   }
@@ -35,12 +47,16 @@ class TrackerMetrics extends _$TrackerMetrics {
     String? name,
     String? unit,
     bool clearUnit = false,
+    List<String>? fieldNames,
+    TrackerAggregation? aggregation,
   }) async {
     await _repo().updateMetric(
       id,
       name: name,
       unit: unit,
       clearUnit: clearUnit,
+      fieldNames: fieldNames,
+      aggregation: aggregation,
     );
     ref.invalidateSelf();
   }
@@ -69,12 +85,14 @@ class TrackerEntries extends _$TrackerEntries {
 
   Future<void> add({
     required double value,
+    List<double?> extraValues = const [],
     String? note,
     DateTime? recordedAt,
   }) async {
     await _repo().addEntry(
       metricId: metricId,
       value: value,
+      extraValues: extraValues,
       note: note,
       recordedAt: recordedAt,
     );
@@ -84,6 +102,7 @@ class TrackerEntries extends _$TrackerEntries {
   Future<void> editEntry(
     String id, {
     double? value,
+    List<double?>? extraValues,
     String? note,
     bool clearNote = false,
     DateTime? recordedAt,
@@ -91,6 +110,7 @@ class TrackerEntries extends _$TrackerEntries {
     await _repo().updateEntry(
       id,
       value: value,
+      extraValues: extraValues,
       note: note,
       clearNote: clearNote,
       recordedAt: recordedAt,
@@ -100,6 +120,12 @@ class TrackerEntries extends _$TrackerEntries {
 
   Future<void> delete(String id) async {
     await _repo().deleteEntry(id);
+    ref.invalidateSelf();
+  }
+
+  /// Yes/no metrics: marks [date] done or not done.
+  Future<void> setDone(DateTime date, bool done) async {
+    await _repo().setDone(metricId, date, done);
     ref.invalidateSelf();
   }
 }

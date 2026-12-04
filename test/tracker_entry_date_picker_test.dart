@@ -97,6 +97,10 @@ void main() {
   testWidgets('phone-width layout keeps the date label on one line', (
     tester,
   ) async {
+    // A phone whose dialog leaves the picker 230px wide.
+    tester.view.physicalSize = const Size(358, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       _DatePickerHarness(initialDate: _today, width: 230),
     );

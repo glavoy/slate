@@ -23,9 +23,10 @@ TrackerOverviewStats buildTrackerOverviewStats({
   required List<TrackerEntry> entries,
   required DateTime now,
 }) {
-  // Use UTC date components throughout so that "the date" of each entry
-  // matches what _formatRecorded displays in the entry list.
-  final today = _dateOnly(now.toUtc());
+  // Entries are dated by their stored (UTC) date components: date-only
+  // entries sit at UTC midnight of the day the user picked. "Today" is the
+  // user's own calendar date, i.e. [now]'s components.
+  final today = _dateOnly(now);
   final sevenDayStart = today.subtract(const Duration(days: 6));
   final thirtyDayStart = today.subtract(const Duration(days: 29));
   final monthStart = DateTime(today.year, today.month);
