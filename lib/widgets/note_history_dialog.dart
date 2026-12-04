@@ -149,8 +149,7 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
                     icon: Icons.history,
                     text:
                         'No earlier versions yet. A version is saved as you '
-                        'edit, at most every 10 minutes, and kept for 90 '
-                        'days.',
+                        'edit, at most every 10 minutes.',
                   )
                 : _buildBrowser(theme, versions),
           ),
@@ -282,7 +281,7 @@ class _NoteHistoryDialogState extends ConsumerState<NoteHistoryDialog> {
           children: [
             Expanded(
               child: Text(
-                'Versions are kept for 90 days.',
+                'Older versions are thinned to one per day, week, then month.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
                 ),

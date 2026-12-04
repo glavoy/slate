@@ -2,7 +2,7 @@
   {
     "project_schema": {
       "generated_from": "linked remote public schema",
-      "generated_at": "2026-12-06",
+      "generated_at": "2026-12-07",
       "tables": [
         {"table_name":"notes","columns":["id uuid primary key","user_id uuid not null default auth.uid()","title text not null default ''","content text not null default ''","created_at timestamptz not null default now()","updated_at timestamptz not null default now()","pinned boolean not null default false","deleted_at timestamptz","sync_deleted_at timestamptz","version bigint not null default 1","client_modified_at timestamptz","tags text not null default '[]' (JSON array of tag names)"]},
         {"table_name":"note_versions","columns":["id uuid primary key default gen_random_uuid()","note_id uuid not null","user_id uuid not null default auth.uid()","title text not null default ''","content text not null default ''","edited_at timestamptz not null default now()","created_at timestamptz not null default now()"],"note":"server-only note history; not synced locally, not in realtime"},
@@ -15,11 +15,11 @@
         "Users access own notes", "Users access own note versions", "Users access own simple list", "Users access own tasks", "Users access own entries", "Users access own metrics"
       ],
       "indexes": [
-        "notes_pkey", "notes_updated_at_idx", "notes_user_id_idx", "notes_user_updated_idx", "note_versions_pkey", "note_versions_note_created_idx", "simple_list_pkey", "simple_list_user_updated_idx", "tasks_pkey", "tasks_series_id_idx", "tasks_user_id_idx", "tasks_user_updated_idx", "tracker_entries_pkey", "tracker_entries_metric_idx", "tracker_entries_user_updated_idx", "tracker_metrics_pkey", "tracker_metrics_user_idx", "tracker_metrics_user_updated_idx"
+        "notes_pkey", "notes_updated_at_idx", "notes_user_id_idx", "notes_user_updated_idx", "note_versions_pkey", "note_versions_note_created_idx", "note_versions_note_edited_idx", "simple_list_pkey", "simple_list_user_updated_idx", "tasks_pkey", "tasks_series_id_idx", "tasks_user_id_idx", "tasks_user_updated_idx", "tracker_entries_pkey", "tracker_entries_metric_idx", "tracker_entries_user_updated_idx", "tracker_metrics_pkey", "tracker_metrics_user_idx", "tracker_metrics_user_updated_idx"
       ],
       "foreign_keys": ["tracker_entries.metric_id -> tracker_metrics.id ON DELETE CASCADE", "note_versions.note_id -> notes.id ON DELETE CASCADE"],
       "realtime_publication": ["notes", "simple_list", "tasks", "tracker_entries", "tracker_metrics"],
-      "triggers": ["set_updated_at BEFORE INSERT OR UPDATE", "bump_version BEFORE UPDATE", "snapshot_note_version AFTER UPDATE OF title, content ON notes"]
+      "triggers": ["set_updated_at BEFORE INSERT OR UPDATE", "bump_version BEFORE UPDATE", "snapshot_note_version AFTER UPDATE OF title, content ON notes", "prune_note_versions AFTER INSERT ON note_versions (tiered retention, max 100 per note)"]
     }
   }
 ]

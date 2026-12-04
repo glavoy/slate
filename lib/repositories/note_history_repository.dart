@@ -12,7 +12,7 @@ class NoteHistoryRepository {
   final SupabaseClient _client;
 
   static const _table = 'note_versions';
-  static const maxVersions = 200;
+  static const maxVersions = 100; // matches the server-side cap per note
 
   /// Versions of [noteId], oldest first.
   Future<List<NoteVersion>> fetchVersions(String noteId) async {
